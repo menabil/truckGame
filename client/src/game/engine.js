@@ -42,6 +42,8 @@ export class GameEngine {
       positionIterations: PHYSICS.POSITION_ITERATIONS,
       velocityIterations: PHYSICS.VELOCITY_ITERATIONS,
       constraintIterations: PHYSICS.CONSTRAINT_ITERATIONS,
+      // Resting bodies sleep so idle physics produces zero micro-vibration.
+      enableSleeping: true,
     });
 
     this.terrain = createTerrain(this.matterEngine, { seed: this.seed });
@@ -337,8 +339,9 @@ export class GameEngine {
       return;
     }
 
+    // Smooth camera follow with no shake or oscillating offset.
     this.camera.x += (targetX - this.camera.x) * CAMERA.SMOOTHING;
-    this.camera.y += (targetY - this.camera.y) * CAMERA.SMOOTHING;
+    this.camera.y += (targetY - this.camera.y) * CAMERA.SMOOTHING * 0.5;
   }
 
   step(deltaMs) {

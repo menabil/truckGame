@@ -1,22 +1,220 @@
 import Matter from "matter-js";
 import { DEFAULT_VEHICLE_ID, getVehicleConfig, PHYSICS, TRUCK } from "./constants.js";
 
-const { Bodies, Body, Composite, Constraint } = Matter;
+const { Bodies, Body, Composite, Constraint, Sleeping } = Matter;
+
+function roundedRect(ctx, x, y, width, height, radius) {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + width, y, x + width, y + height, r);
+  ctx.arcTo(x + width, y + height, x, y + height, r);
+  ctx.arcTo(x, y + height, x, y, r);
+  ctx.arcTo(x, y, x + width, y, r);
+  ctx.closePath();
+}
+
+function drawWheel(ctx, wheel, radius) {
+  ctx.save();
+  ctx.translate(wheel.x, wheel.y);
+  ctx.rotate(wheel.angle);
+
+  // Tire
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fillStyle = "#0b0f19";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#1e293b";
+  ctx.stroke();
+
+  // Rotating tire tread blocks
+  const treads = 10;
+  for (let index = 0; index < treads; index += 1) {
+    ctx.save();
+    ctx.rotate((index / treads) * Math.PI * 2);
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(-3, -radius - 1, 6, 4);
+    ctx.restore();
+  }
+
+  // Alloy rim
+  const rimRadius = radius * 0.6;
+  const rimGradient = ctx.createRadialGradient(
+    -rimRadius * 0.3,
+    -rimRadius * 0.3,
+    2,
+    0,
+    0,
+    rimRadius
+  );
+  rimGradient.addColorStop(0, "#e2e8f0");
+  rimGradient.addColorStop(1, "#64748b");
+  ctx.beginPath();
+  ctx.arc(0, 0, rimRadius, 0, Math.PI * 2);
+  ctx.fillStyle = rimGradient;
+  ctx.fill();
+  ctx.strokeStyle = "#94a3b8";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Alloy spokes
+  ctx.strokeStyle = "#334155";
+  ctx.lineWidth = 2;
+  for (let spoke = 0; spoke < 5; spoke += 1) {
+    const angle = (spoke / 5) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(angle) * rimRadius * 0.85, Math.sin(angle) * rimRadius * 0.85);
+    ctx.stroke();
+  }
+
+  ctx.beginPath();
+  ctx.arc(0, 0, 4, 0, Math.PI * 2);
+  ctx.fillStyle = "#f59e0b";
+  ctx.fill();
+  ctx.restore();
+}
 
 /**
- * Builds a truck from the selected vehicle config: low-slung chassis,
- * 2 driven wheels, and damped spring suspension constraints.
+ * Multi-part truck draw helper: cab, cargo bed, windshield, headlights,
+ * alloy rims, and rotating tire treads. Deterministic — no time-based jitter.
+ */
+export function drawTruck(ctx, truckState) {
+  const { chassis, wheels, vehicle } = truckState;
+  const { width: chassisWidth, height: chassisHeight } = vehicle.chassisSize;
+  const { width: cabWidth, height: cabHeight } = vehicle.cabSize;
+  const cabOffsetX = -chassisWidth * 0.14;
+  const cabOffsetY = -(chassisHeight / 2 + cabHeight / 2 - 2);
+
+  for (const wheel of wheels) {
+    drawWheel(ctx, wheel, vehicle.wheelRadius);
+  }
+
+  ctx.save();
+  ctx.translate(chassis.x, chassis.y);
+  ctx.rotate(chassis.angle);
+
+  // Steel underframe
+  ctx.fillStyle = "#0f172a";
+  roundedRect(ctx, -chassisWidth / 2 - 4, -2, chassisWidth + 8, 10, 3);
+  ctx.fill();
+
+  // Cargo bed with side rails
+  const bedX = -chassisWidth / 2 + 4;
+  const bedY = -chassisHeight / 2 - 13;
+  const bedWidth = chassisWidth * 0.42;
+  const bedHeight = 14;
+  ctx.fillStyle = "#334155";
+  roundedRect(ctx, bedX, bedY, bedWidth, bedHeight, 2);
+  ctx.fill();
+  ctx.strokeStyle = "#64748b";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.strokeStyle = "#475569";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(bedX + 4, bedY + 5);
+  ctx.lineTo(bedX + bedWidth - 4, bedY + 5);
+  ctx.moveTo(bedX + 4, bedY + 10);
+  ctx.lineTo(bedX + bedWidth - 4, bedY + 10);
+  ctx.stroke();
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(bedX - 3, bedY, 4, bedHeight + 3);
+
+  // Main body
+  const bodyGradient = ctx.createLinearGradient(0, -chassisHeight / 2, 0, chassisHeight / 2);
+  bodyGradient.addColorStop(0, vehicle.cabColor);
+  bodyGradient.addColorStop(1, vehicle.color);
+  roundedRect(ctx, -chassisWidth / 2, -chassisHeight / 2, chassisWidth, chassisHeight, 5);
+  ctx.fillStyle = bodyGradient;
+  ctx.fill();
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Cab shell
+  const cabX = cabOffsetX - cabWidth / 2;
+  const cabY = cabOffsetY - cabHeight / 2;
+  roundedRect(ctx, cabX, cabY, cabWidth, cabHeight, 6);
+  ctx.fillStyle = vehicle.cabColor;
+  ctx.fill();
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Slanted windshield
+  ctx.beginPath();
+  ctx.moveTo(cabX + cabWidth - 14, cabY + 4);
+  ctx.lineTo(cabX + cabWidth - 3, cabY + 4);
+  ctx.lineTo(cabX + cabWidth - 1, cabY + cabHeight - 7);
+  ctx.lineTo(cabX + cabWidth - 14, cabY + cabHeight - 7);
+  ctx.closePath();
+  const glassGradient = ctx.createLinearGradient(0, cabY, 0, cabY + cabHeight);
+  glassGradient.addColorStop(0, "#38bdf8");
+  glassGradient.addColorStop(1, "#0369a1");
+  ctx.fillStyle = glassGradient;
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(cabX + cabWidth - 11, cabY + 6);
+  ctx.lineTo(cabX + cabWidth - 7, cabY + cabHeight - 9);
+  ctx.stroke();
+
+  // Side window
+  roundedRect(ctx, cabX + 5, cabY + 5, cabWidth - 22, cabHeight - 13, 3);
+  ctx.fillStyle = "#0ea5e9";
+  ctx.fill();
+  ctx.strokeStyle = "#0c4a6e";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Door seam and handle
+  ctx.strokeStyle = "rgba(15, 23, 42, 0.5)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(cabX + cabWidth - 16, cabY + cabHeight - 2);
+  ctx.lineTo(cabX + cabWidth - 16, chassisHeight / 2);
+  ctx.stroke();
+  ctx.fillStyle = "#e2e8f0";
+  ctx.fillRect(cabX + cabWidth - 22, cabY + cabHeight - 6, 5, 2);
+
+  // Front bumper
+  ctx.fillStyle = "#475569";
+  roundedRect(ctx, chassisWidth / 2 - 2, chassisHeight / 2 - 8, 9, 8, 2);
+  ctx.fill();
+
+  // Headlight with soft static glow
+  ctx.fillStyle = "rgba(253, 224, 71, 0.22)";
+  ctx.beginPath();
+  ctx.arc(chassisWidth / 2 + 4, -chassisHeight / 2 + 5, 12, 0, Math.PI * 2);
+  ctx.fill();
+  roundedRect(ctx, chassisWidth / 2 - 5, -chassisHeight / 2 + 1, 8, 6, 2);
+  ctx.fillStyle = "#fef08a";
+  ctx.fill();
+
+  // Rear brake light
+  roundedRect(ctx, -chassisWidth / 2 - 3, -chassisHeight / 2 + 2, 5, 6, 1.5);
+  ctx.fillStyle = "#ef4444";
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/**
+ * Builds a stable truck from the selected vehicle config: low-slung chassis,
+ * 2 wheels, and soft damped suspension constraints with self-collision disabled.
  */
 export function createTruck(world, spawnX, groundY, vehicle = getVehicleConfig(DEFAULT_VEHICLE_ID)) {
   const config = vehicle;
   const wheelY = groundY - config.wheelRadius;
   const { width: chassisWidth, height: chassisHeight } = config.chassisSize;
-  // Keep the chassis low and close to the axles for a low combined center of mass.
+  // Exact suspension rest separation avoids startup preload/oscillation.
   const chassisY = wheelY - (chassisHeight / 2 + config.suspensionLength);
-  // Soft, well-damped suspension prevents idle/start oscillation and landing hops.
   const suspensionStiffness = Math.min(0.25, Math.max(0.12, config.suspensionStiffness * 0.7));
   const suspensionDamping = Math.min(0.4, Math.max(0.24, config.suspensionDamping));
-  // Same negative group keeps chassis and its own wheels from colliding.
+  // Shared negative group disables collisions between chassis and its own wheels.
   const truckGroup = Body.nextGroup(true);
 
   const chassis = Bodies.rectangle(
@@ -29,8 +227,8 @@ export function createTruck(world, spawnX, groundY, vehicle = getVehicleConfig(D
       density: config.chassisDensity,
       friction: TRUCK.CHASSIS_FRICTION,
       frictionStatic: TRUCK.CHASSIS_FRICTION_STATIC,
-      frictionAir: TRUCK.CHASSIS_FRICTION_AIR,
-      restitution: TRUCK.CHASSIS_RESTITUTION,
+      frictionAir: Math.max(TRUCK.CHASSIS_FRICTION_AIR, 0.03),
+      restitution: 0,
       slop: TRUCK.SLOP,
       collisionFilter: { group: truckGroup },
       label: "truck-chassis",
@@ -41,7 +239,7 @@ export function createTruck(world, spawnX, groundY, vehicle = getVehicleConfig(D
     density: config.wheelDensity,
     friction: TRUCK.WHEEL_FRICTION,
     frictionStatic: TRUCK.WHEEL_FRICTION_STATIC,
-    frictionAir: TRUCK.WHEEL_FRICTION_AIR,
+    frictionAir: Math.max(TRUCK.WHEEL_FRICTION_AIR, 0.02),
     restitution: 0,
     slop: TRUCK.SLOP,
     collisionFilter: { group: truckGroup },
@@ -103,11 +301,20 @@ export function createTruck(world, spawnX, groundY, vehicle = getVehicleConfig(D
     wheelRadius: config.wheelRadius,
   };
 
+  function wake() {
+    Sleeping.set(chassis, false);
+    for (const wheel of wheels) {
+      Sleeping.set(wheel, false);
+    }
+  }
+
   function applyInput(input = {}) {
     const gas = Boolean(input.gas || input.throttle);
     const reverse = Boolean(input.reverse);
     const brake = Boolean(input.brake);
+    if (!gas && !reverse && !brake) return;
 
+    wake();
     if (gas) {
       for (const wheel of wheels) {
         if (wheel.angularVelocity < TRUCK.MAX_WHEEL_ANGULAR_VELOCITY) {
@@ -132,6 +339,8 @@ export function createTruck(world, spawnX, groundY, vehicle = getVehicleConfig(D
   }
 
   function applyAirTilt(direction = 0, stabilize = true) {
+    if (direction === 0 && !stabilize) return;
+    wake();
     if (stabilize) {
       Body.setAngularVelocity(
         chassis,
@@ -168,6 +377,7 @@ export function createTruck(world, spawnX, groundY, vehicle = getVehicleConfig(D
       Body.setAngularVelocity(wheel, 0);
       wheel.torque = 0;
     }
+    wake();
   }
 
   function getState(startX = spawn.x) {

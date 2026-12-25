@@ -1,21 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Info, Play, RotateCcw } from "lucide-react";
+import { AlertTriangle, Play, RotateCcw } from "lucide-react";
 import { GameEngine } from "@/game/engine";
+import { drawTruck } from "@/game/truck";
 import { CAMERA, COLORS, DEFAULT_VEHICLE_ID } from "@/game/constants";
 import { getLeaderboard, postScore } from "@/lib/scoreApi";
-
-function drawRoundedRect(ctx, x, y, width, height, radius) {
-  const r = Math.min(radius, width / 2, height / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + width, y, x + width, y + height, r);
-  ctx.arcTo(x + width, y + height, x, y + height, r);
-  ctx.arcTo(x, y + height, x, y, r);
-  ctx.arcTo(x, y, x + width, y, r);
-  ctx.closePath();
-}
 
 function drawMountainLayer(ctx, offsetX, width, height, color, baselineRatio, amplitude, frequency) {
   const baseline = height * baselineRatio;
@@ -65,137 +55,7 @@ function drawTerrain(ctx, drawPoints, camera, height) {
   ctx.stroke();
 }
 
-function drawPickups(ctx, pickups, time) {
-  for (const pickup of pickups) {
-    const bob = Math.sin(time * 0.004 + pickup.index) * 4;
-    ctx.save();
-    ctx.translate(pickup.x, pickup.y + bob);
-
-    if (pickup.type === "coin") {
-      ctx.beginPath();
-      ctx.arc(0, 0, pickup.radius, 0, Math.PI * 2);
-      ctx.fillStyle = "#facc15";
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#ca8a04";
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(0, 0, pickup.radius * 0.55, 0, Math.PI * 2);
-      ctx.strokeStyle = "#fef08a";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    } else {
-      drawRoundedRect(ctx, -12, -15, 24, 30, 4);
-      ctx.fillStyle = "#ef4444";
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#fca5a5";
-      ctx.stroke();
-
-      drawRoundedRect(ctx, -5, -20, 10, 5, 2);
-      ctx.fillStyle = "#fca5a5";
-      ctx.fill();
-
-      ctx.fillStyle = "#fff7ed";
-      ctx.font = "bold 13px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("F", 0, 2);
-    }
-
-    ctx.restore();
-  }
-}
-
-function drawTruck(ctx, truckState) {
-  const { chassis, wheels, vehicle } = truckState;
-  const { width: chassisWidth, height: chassisHeight } = vehicle.chassisSize;
-  const { width: cabWidth, height: cabHeight } = vehicle.cabSize;
-  const cabOffsetX = -chassisWidth * 0.14;
-  const cabOffsetY = -(chassisHeight / 2 + cabHeight / 2 - 2);
-
-  for (const wheel of wheels) {
-    ctx.save();
-    ctx.translate(wheel.x, wheel.y);
-    ctx.rotate(wheel.angle);
-
-    ctx.beginPath();
-    ctx.arc(0, 0, wheel.radius, 0, Math.PI * 2);
-    ctx.fillStyle = COLORS.WHEEL;
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = COLORS.WHEEL_RIM;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(0, 0, wheel.radius * 0.48, 0, Math.PI * 2);
-    ctx.fillStyle = COLORS.WHEEL_RIM;
-    ctx.fill();
-
-    for (let spoke = 0; spoke < 4; spoke += 1) {
-      const angle = (spoke * Math.PI) / 2;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(angle) * wheel.radius * 0.8, Math.sin(angle) * wheel.radius * 0.8);
-      ctx.strokeStyle = COLORS.WHEEL_HUB;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-
-    ctx.beginPath();
-    ctx.arc(0, 0, 4, 0, Math.PI * 2);
-    ctx.fillStyle = COLORS.WHEEL_HUB;
-    ctx.fill();
-    ctx.restore();
-  }
-
-  ctx.save();
-  ctx.translate(chassis.x, chassis.y);
-  ctx.rotate(chassis.angle);
-
-  drawRoundedRect(
-    ctx,
-    -chassisWidth / 2,
-    -chassisHeight / 2,
-    chassisWidth,
-    chassisHeight,
-    5
-  );
-  ctx.fillStyle = vehicle.color;
-  ctx.fill();
-  ctx.strokeStyle = COLORS.CHASSIS_DARK;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  drawRoundedRect(
-    ctx,
-    cabOffsetX - cabWidth / 2,
-    cabOffsetY - cabHeight / 2,
-    cabWidth,
-    cabHeight,
-    5
-  );
-  ctx.fillStyle = vehicle.cabColor;
-  ctx.fill();
-
-  drawRoundedRect(
-    ctx,
-    cabOffsetX - cabWidth / 2 + 7,
-    cabOffsetY - cabHeight / 2 + 5,
-    cabWidth - 14,
-    cabHeight - 13,
-    3
-  );
-  ctx.fillStyle = COLORS.WINDOW;
-  ctx.fill();
-
-  ctx.fillStyle = COLORS.WHEEL_HUB;
-  ctx.fillRect(chassisWidth / 2 - 10, -chassisHeight / 2 - 5, 8, 5);
-  ctx.restore();
-}
-
-function drawScene(ctx, engine, width, height, time) {
+function drawScene(ctx, engine, width, height) {
   const { camera, truck } = engine.getState();
 
   const sky = ctx.createLinearGradient(0, 0, 0, height);
@@ -228,7 +88,6 @@ function drawScene(ctx, engine, width, height, time) {
   ctx.save();
   ctx.translate(-camera.x, -camera.y);
   drawTerrain(ctx, engine.getDrawPoints(), camera, height);
-  drawPickups(ctx, engine.getPickups(), time);
   drawTruck(ctx, truck);
   ctx.restore();
 }
@@ -240,7 +99,6 @@ export default function TruckCanvas({
   onStart,
   onResume,
   onRestart,
-  onAboutClick,
   input,
   resetToken = 0,
   paused = false,
@@ -291,6 +149,7 @@ export default function TruckCanvas({
     const engine = new GameEngine({
       canvasWidth: canvas.clientWidth || 800,
       canvasHeight: canvas.clientHeight || 480,
+      selectedVehicleId: DEFAULT_VEHICLE_ID,
       onStateChange: (state) => {
         if (onStateChangeRef.current) onStateChangeRef.current(state);
         setOverlay((previous) =>
@@ -331,13 +190,14 @@ export default function TruckCanvas({
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
-      const width = Math.max(1, rect.width);
-      const height = Math.max(1, rect.height);
+      const width = Math.max(1, Math.round(rect.width));
+      const height = Math.max(1, Math.round(rect.height));
       const dpr = window.devicePixelRatio || 1;
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
       engine.setViewport(width, height);
+      drawScene(context, engine, width, height);
     };
 
     resize();
@@ -359,7 +219,9 @@ export default function TruckCanvas({
       lastTime = timestamp;
 
       engine.step(delta);
-      drawScene(context, engine, canvas.clientWidth, canvas.clientHeight, timestamp);
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      drawScene(context, engine, width, height);
       animationFrameId = window.requestAnimationFrame(frame);
     };
 
@@ -428,15 +290,6 @@ export default function TruckCanvas({
         aria-label="Truck hill climb game canvas"
         className="block h-full w-full"
       />
-
-      <button
-        type="button"
-        onClick={onAboutClick}
-        className="absolute right-3 top-3 z-30 inline-flex items-center gap-1.5 rounded-full border border-zinc-700/80 bg-zinc-950/80 px-3 py-1.5 text-xs font-semibold text-zinc-200 backdrop-blur transition hover:border-amber-400/60 hover:text-amber-300"
-      >
-        <Info className="h-3.5 w-3.5" />
-        About
-      </button>
 
       {status === "ready" ? (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-zinc-950/75 p-4 backdrop-blur-sm">
