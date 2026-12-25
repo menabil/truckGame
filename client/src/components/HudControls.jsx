@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { DEFAULT_VEHICLE_ID, VEHICLES } from "@/game/constants";
 import { getLeaderboard } from "@/lib/scoreApi";
+import { useAuthUser } from "@/lib/useAuthUser";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 const BEST_KEY = "truck-game-best-distance";
@@ -37,13 +38,9 @@ export default function HudControls({
     leaderboard: [],
   });
   const [selectedVehicleId, setSelectedVehicleId] = useState(DEFAULT_VEHICLE_ID);
+  const user = useAuthUser();
 
   useEffect(() => {
-    const applyLeaderboard = (scores) => {
-      const list = Array.isArray(scores) ? scores : [];
-      setExtra((previous) => ({ ...previous, leaderboard: list }));
-    };
-    const handleLeaderboard = (event) => applyLeaderboard(event.detail);
     const handleTelemetry = (event) => {
       const state = event.detail ?? {};
       if (state.vehicleId) {
@@ -61,8 +58,6 @@ export default function HudControls({
     };
 
     window.addEventListener("truck-game:telemetry", handleTelemetry);
-    window.addEventListener("truck-game:leaderboard", handleLeaderboard);
-    getLeaderboard(5).then(applyLeaderboard);
 
     try {
       const stored = Number(window.localStorage.getItem(BEST_KEY)) || 0;
@@ -81,9 +76,26 @@ export default function HudControls({
 
     return () => {
       window.removeEventListener("truck-game:telemetry", handleTelemetry);
-      window.removeEventListener("truck-game:leaderboard", handleLeaderboard);
     };
   }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setExtra((previous) => ({ ...previous, leaderboard: [] }));
+      return undefined;
+    }
+
+    const applyLeaderboard = (scores) => {
+      const list = Array.isArray(scores) ? scores : [];
+      setExtra((previous) => ({ ...previous, leaderboard: list }));
+    };
+    const handleLeaderboard = (event) => applyLeaderboard(event.detail);
+
+    window.addEventListener("truck-game:leaderboard", handleLeaderboard);
+    getLeaderboard(5).then(applyLeaderboard);
+
+    return () => window.removeEventListener("truck-game:leaderboard", handleLeaderboard);
+  }, [user]);
 
   const {
     speedKmh = 0,
@@ -96,7 +108,10 @@ export default function HudControls({
   } = telemetry;
 
   const { leaderboard, backendOnline } = extra;
-  const best = Math.max(extra.best, Number(leaderboard[0]?.distance) || 0);
+  const best = Math.max(
+    extra.best,
+    user ? Number(leaderboard[0]?.distance) || 0 : 0
+  );
   const fuelPercent = Math.max(0, Math.min(100, fuel));
   const healthPercent = Math.max(0, Math.min(100, health));
   const isPaused = status === "paused";
@@ -349,34 +364,36 @@ export default function HudControls({
         </div>
       </div>
 
-      <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
-          Leaderboard
-        </p>
+      {user ? (
+        <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+            Leaderboard
+          </p>
 
-        <div className="mt-2 space-y-1.5">
-          <div className="flex justify-between text-xs text-zinc-200">
-            <span>1. {leaderboard[0]?.playerName || "—"}</span>
-            <span>{leaderboard[0] ? `${leaderboard[0].distance} m · ${leaderboard[0].coins}c` : ""}</span>
-          </div>
-          <div className="flex justify-between text-xs text-zinc-300">
-            <span>2. {leaderboard[1]?.playerName || "—"}</span>
-            <span>{leaderboard[1] ? `${leaderboard[1].distance} m · ${leaderboard[1].coins}c` : ""}</span>
-          </div>
-          <div className="flex justify-between text-xs text-zinc-300">
-            <span>3. {leaderboard[2]?.playerName || "—"}</span>
-            <span>{leaderboard[2] ? `${leaderboard[2].distance} m · ${leaderboard[2].coins}c` : ""}</span>
-          </div>
-          <div className="flex justify-between text-xs text-zinc-400">
-            <span>4. {leaderboard[3]?.playerName || "—"}</span>
-            <span>{leaderboard[3] ? `${leaderboard[3].distance} m · ${leaderboard[3].coins}c` : ""}</span>
-          </div>
-          <div className="flex justify-between text-xs text-zinc-400">
-            <span>5. {leaderboard[4]?.playerName || "—"}</span>
-            <span>{leaderboard[4] ? `${leaderboard[4].distance} m · ${leaderboard[4].coins}c` : ""}</span>
+          <div className="mt-2 space-y-1.5">
+            <div className="flex justify-between text-xs text-zinc-200">
+              <span>1. {leaderboard[0]?.playerName || "—"}</span>
+              <span>{leaderboard[0] ? `${leaderboard[0].distance} m · ${leaderboard[0].coins}c` : ""}</span>
+            </div>
+            <div className="flex justify-between text-xs text-zinc-300">
+              <span>2. {leaderboard[1]?.playerName || "—"}</span>
+              <span>{leaderboard[1] ? `${leaderboard[1].distance} m · ${leaderboard[1].coins}c` : ""}</span>
+            </div>
+            <div className="flex justify-between text-xs text-zinc-300">
+              <span>3. {leaderboard[2]?.playerName || "—"}</span>
+              <span>{leaderboard[2] ? `${leaderboard[2].distance} m · ${leaderboard[2].coins}c` : ""}</span>
+            </div>
+            <div className="flex justify-between text-xs text-zinc-400">
+              <span>4. {leaderboard[3]?.playerName || "—"}</span>
+              <span>{leaderboard[3] ? `${leaderboard[3].distance} m · ${leaderboard[3].coins}c` : ""}</span>
+            </div>
+            <div className="flex justify-between text-xs text-zinc-400">
+              <span>5. {leaderboard[4]?.playerName || "—"}</span>
+              <span>{leaderboard[4] ? `${leaderboard[4].distance} m · ${leaderboard[4].coins}c` : ""}</span>
+            </div>
           </div>
         </div>
-      </div>
+      ) : null}
     </aside>
   );
 }

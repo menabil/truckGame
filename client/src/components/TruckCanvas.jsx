@@ -6,6 +6,7 @@ import { GameEngine } from "@/game/engine";
 import { drawTruck } from "@/game/truck";
 import { CAMERA, COLORS, DEFAULT_VEHICLE_ID } from "@/game/constants";
 import { getLeaderboard, postScore } from "@/lib/scoreApi";
+import { useAuthUser } from "@/lib/useAuthUser";
 
 function drawMountainLayer(ctx, offsetX, width, height, color, baselineRatio, amplitude, frequency) {
   const baseline = height * baselineRatio;
@@ -111,6 +112,8 @@ export default function TruckCanvas({
   const onLeaderboardRef = useRef(onLeaderboard);
   const [overlay, setOverlay] = useState({ reason: null, distanceMeters: 0, coins: 0 });
   const [leaderboard, setLeaderboard] = useState([]);
+  const user = useAuthUser();
+  const userRef = useRef(user);
 
   useEffect(() => {
     onStateChangeRef.current = onStateChange;
@@ -123,6 +126,15 @@ export default function TruckCanvas({
   useEffect(() => {
     onLeaderboardRef.current = onLeaderboard;
   }, [onLeaderboard]);
+
+  useEffect(() => {
+    userRef.current = user;
+    if (!user) setLeaderboard([]);
+    else getLeaderboard(5).then((scores) => {
+      setLeaderboard(scores);
+      window.dispatchEvent(new CustomEvent("truck-game:leaderboard", { detail: scores }));
+    });
+  }, [user]);
 
   useEffect(() => {
     const handleLeaderboardEvent = (event) => {
@@ -170,7 +182,9 @@ export default function TruckCanvas({
         postScore({
           distance: state.distanceMeters,
           coins: state.coins,
-        }).then(() => getLeaderboard(5).then(publishLeaderboard));
+        }).then(() => {
+          if (userRef.current) getLeaderboard(5).then(publishLeaderboard);
+        });
       },
     });
     engineRef.current = engine;
@@ -208,7 +222,7 @@ export default function TruckCanvas({
     window.addEventListener("blur", handleBlur);
     window.addEventListener("truck-game:start", handleStart);
     window.addEventListener("truck-game:vehicle", handleVehicleChange);
-    getLeaderboard(5).then(publishLeaderboard);
+    if (userRef.current) getLeaderboard(5).then(publishLeaderboard);
 
     let animationFrameId = 0;
     let lastTime = 0;
@@ -351,23 +365,25 @@ export default function TruckCanvas({
               </div>
             </div>
 
-            <div className="mt-4 space-y-1.5 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3 text-left">
-              <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">
-                Leaderboard
-              </p>
-              <div className="flex justify-between text-xs text-zinc-300">
-                <span>1. {leaderboard[0]?.playerName || "—"}</span>
-                <span>{leaderboard[0] ? `${leaderboard[0].distance} m` : ""}</span>
+            {user ? (
+              <div className="mt-4 space-y-1.5 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3 text-left">
+                <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+                  Leaderboard
+                </p>
+                <div className="flex justify-between text-xs text-zinc-300">
+                  <span>1. {leaderboard[0]?.playerName || "—"}</span>
+                  <span>{leaderboard[0] ? `${leaderboard[0].distance} m` : ""}</span>
+                </div>
+                <div className="flex justify-between text-xs text-zinc-400">
+                  <span>2. {leaderboard[1]?.playerName || "—"}</span>
+                  <span>{leaderboard[1] ? `${leaderboard[1].distance} m` : ""}</span>
+                </div>
+                <div className="flex justify-between text-xs text-zinc-400">
+                  <span>3. {leaderboard[2]?.playerName || "—"}</span>
+                  <span>{leaderboard[2] ? `${leaderboard[2].distance} m` : ""}</span>
+                </div>
               </div>
-              <div className="flex justify-between text-xs text-zinc-400">
-                <span>2. {leaderboard[1]?.playerName || "—"}</span>
-                <span>{leaderboard[1] ? `${leaderboard[1].distance} m` : ""}</span>
-              </div>
-              <div className="flex justify-between text-xs text-zinc-400">
-                <span>3. {leaderboard[2]?.playerName || "—"}</span>
-                <span>{leaderboard[2] ? `${leaderboard[2].distance} m` : ""}</span>
-              </div>
-            </div>
+            ) : null}
 
             <button
               type="button"

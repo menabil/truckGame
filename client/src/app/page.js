@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import Link from "next/link";
+import { LogIn } from "lucide-react";
 import TruckCanvas from "@/components/TruckCanvas";
 import HudControls from "@/components/HudControls";
-import AuthPanel from "@/components/AuthPanel";
 
 const PLACEHOLDER_TELEMETRY = {
   speedKmh: 0,
@@ -102,7 +103,13 @@ export default function HomePage() {
           </div>
 
           <div className="flex min-h-0 flex-col gap-3 lg:h-full">
-            <AuthPanel />
+            <Link
+              href="/login"
+              className="flex shrink-0 items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-300 transition hover:bg-amber-500/20"
+            >
+              <LogIn className="h-4 w-4" />
+              Login / Register
+            </Link>
 
             <div className="min-h-0 flex-1">
               <HudControls
