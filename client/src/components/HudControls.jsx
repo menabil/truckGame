@@ -2,20 +2,11 @@
 
 import { useEffect, useState } from "react";
 import {
-  ArrowDown,
-  ArrowUp,
   Coins,
-  Fuel,
   Gauge,
-  Heart,
-  Keyboard,
-  Pause,
-  Play,
-  RotateCcw,
   Route,
   Server,
   Trophy,
-  Zap,
 } from "lucide-react";
 import { DEFAULT_VEHICLE_ID, VEHICLES } from "@/game/constants";
 import { getLeaderboard } from "@/lib/scoreApi";
@@ -24,14 +15,7 @@ import { useAuthUser } from "@/lib/useAuthUser";
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 const BEST_KEY = "truck-game-best-distance";
 
-export default function HudControls({
-  telemetry = {},
-  onThrottleChange,
-  onBrakeChange,
-  onReset,
-  onTogglePause,
-  onStart,
-}) {
+export default function HudControls({ telemetry = {} }) {
   const [extra, setExtra] = useState({
     best: 0,
     backendOnline: false,
@@ -102,25 +86,10 @@ export default function HudControls({
     distanceMeters = 0,
     score = 0,
     coins = 0,
-    fuel = 100,
-    health = 100,
-    status = "ready",
   } = telemetry;
 
   const { leaderboard, backendOnline } = extra;
-  const best = Math.max(
-    extra.best,
-    user ? Number(leaderboard[0]?.distance) || 0 : 0
-  );
-  const fuelPercent = Math.max(0, Math.min(100, fuel));
-  const healthPercent = Math.max(0, Math.min(100, health));
-  const isPaused = status === "paused";
-  const isReady = status === "ready";
-
-  const emitStart = () => {
-    if (onStart) onStart();
-    else window.dispatchEvent(new CustomEvent("truck-game:start"));
-  };
+  const best = Math.max(extra.best, user ? Number(leaderboard[0]?.distance) || 0 : 0);
 
   const handleVehicleSelect = (vehicleId) => {
     setSelectedVehicleId(vehicleId);
@@ -199,98 +168,6 @@ export default function HudControls({
             {best}
             <span className="ml-1 text-xs font-medium text-zinc-500">m</span>
           </p>
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3">
-        <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-          <span className="flex items-center gap-1.5">
-            <Fuel className="h-3.5 w-3.5 text-amber-400" />
-            Fuel
-          </span>
-          <span className="tabular-nums text-zinc-300">{fuelPercent}%</span>
-        </div>
-        <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-zinc-800">
-          <div
-            className="h-full rounded-full bg-amber-500 transition-[width] duration-150"
-            style={{ width: `${fuelPercent}%` }}
-          />
-        </div>
-
-        <div className="mt-3 flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-          <span className="flex items-center gap-1.5">
-            <Heart className="h-3.5 w-3.5 text-rose-400" />
-            Hull
-          </span>
-          <span className="tabular-nums text-zinc-300">{healthPercent}%</span>
-        </div>
-        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-800">
-          <div
-            className="h-full rounded-full bg-rose-500 transition-[width] duration-150"
-            style={{ width: `${healthPercent}%` }}
-          />
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3">
-        <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-          <Zap className="h-3.5 w-3.5 text-amber-400" />
-          <span>Controls</span>
-        </div>
-
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onPointerDown={() => onThrottleChange?.(true)}
-            onPointerUp={() => onThrottleChange?.(false)}
-            onPointerLeave={() => onThrottleChange?.(false)}
-            onPointerCancel={() => onThrottleChange?.(false)}
-            className="flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-3 text-sm font-semibold text-amber-300 transition hover:bg-amber-500/25 active:bg-amber-500/35 select-none"
-          >
-            <ArrowUp className="h-4 w-4" />
-            Gas
-          </button>
-
-          <button
-            type="button"
-            onPointerDown={() => onBrakeChange?.(true)}
-            onPointerUp={() => onBrakeChange?.(false)}
-            onPointerLeave={() => onBrakeChange?.(false)}
-            onPointerCancel={() => onBrakeChange?.(false)}
-            className="flex items-center justify-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800/80 px-2 py-3 text-sm font-semibold text-zinc-200 transition hover:bg-zinc-700 active:bg-zinc-600 select-none"
-          >
-            <ArrowDown className="h-4 w-4" />
-            Brake
-          </button>
-        </div>
-
-        <div className="mt-2 grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={isReady ? emitStart : onTogglePause}
-            className="flex items-center justify-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800/60 px-2 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700"
-          >
-            {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-            {isReady ? "Start" : isPaused ? "Resume" : "Pause"}
-          </button>
-
-          <button
-            type="button"
-            onClick={onReset}
-            className="flex items-center justify-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800/60 px-2 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Restart
-          </button>
-
-          <div className="flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/80 px-2 py-2 text-[11px] text-zinc-400">
-            R = reset
-          </div>
-        </div>
-
-        <div className="mt-3 flex items-start gap-2 rounded-lg border border-zinc-800 bg-zinc-900/60 px-2.5 py-2 text-[11px] text-zinc-400">
-          <Keyboard className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-500" />
-          <span>Right / D to gas, Left / A to brake, R to restart</span>
         </div>
       </div>
 

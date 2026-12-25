@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Play, RotateCcw } from "lucide-react";
+import { AlertTriangle, Fuel, Heart, Play, RotateCcw } from "lucide-react";
 import { GameEngine } from "@/game/engine";
 import { drawTruck } from "@/game/truck";
 import { CAMERA, COLORS, DEFAULT_VEHICLE_ID } from "@/game/constants";
@@ -104,6 +104,8 @@ export default function TruckCanvas({
   resetToken = 0,
   paused = false,
   status = "ready",
+  fuel = 100,
+  health = 100,
 }) {
   const canvasRef = useRef(null);
   const engineRef = useRef(null);
@@ -287,6 +289,9 @@ export default function TruckCanvas({
     window.requestAnimationFrame(emitStart);
   };
 
+  const fuelPercent = Math.max(0, Math.min(100, Number(fuel) || 0));
+  const healthPercent = Math.max(0, Math.min(100, Number(health) || 0));
+
   const reasonLabel =
     overlay.reason === "flipped"
       ? "The truck flipped over"
@@ -303,6 +308,38 @@ export default function TruckCanvas({
         aria-label="Truck hill climb game canvas"
         className="block h-full w-full"
       />
+
+      <div className="pointer-events-none absolute left-3 top-3 z-30 w-36 rounded-xl border border-zinc-700/70 bg-zinc-950/80 p-2.5 backdrop-blur">
+        <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+          <span className="flex items-center gap-1">
+            <Fuel className="h-3 w-3 text-amber-400" />
+            Fuel
+          </span>
+          <span className="tabular-nums text-zinc-200">{fuelPercent}%</span>
+        </div>
+        <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+          <div
+            className="h-full rounded-full bg-amber-500 transition-[width] duration-150"
+            style={{ width: `${fuelPercent}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="pointer-events-none absolute right-3 top-3 z-30 w-36 rounded-xl border border-zinc-700/70 bg-zinc-950/80 p-2.5 backdrop-blur">
+        <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+          <span className="flex items-center gap-1">
+            <Heart className="h-3 w-3 text-rose-400" />
+            Hull
+          </span>
+          <span className="tabular-nums text-zinc-200">{healthPercent}%</span>
+        </div>
+        <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+          <div
+            className="h-full rounded-full bg-rose-500 transition-[width] duration-150"
+            style={{ width: `${healthPercent}%` }}
+          />
+        </div>
+      </div>
 
       {status === "ready" ? (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-zinc-950/75 p-4 backdrop-blur-sm">

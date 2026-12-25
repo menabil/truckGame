@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import Link from "next/link";
 import { LogIn } from "lucide-react";
 import TruckCanvas from "@/components/TruckCanvas";
+import GameControls from "@/components/GameControls";
 import HudControls from "@/components/HudControls";
 
 const PLACEHOLDER_TELEMETRY = {
@@ -89,16 +90,29 @@ export default function HomePage() {
       `}</style>
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[1600px] flex-col overflow-hidden px-4 py-4 sm:px-6 lg:px-6">
         <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="flex min-h-0 flex-col">
-            <TruckCanvas
-              onStateChange={handleStateChange}
+          <div className="flex min-h-0 flex-col gap-3">
+            <div className="flex min-h-0 flex-1 flex-col">
+              <TruckCanvas
+                onStateChange={handleStateChange}
+                onStart={handleStart}
+                onResume={handleResume}
+                onRestart={handleReset}
+                input={controls}
+                resetToken={resetToken}
+                paused={paused}
+                status={telemetry.status}
+                fuel={telemetry.fuel}
+                health={telemetry.health}
+              />
+            </div>
+
+            <GameControls
+              telemetry={telemetry}
+              onThrottleChange={handleThrottleChange}
+              onBrakeChange={handleBrakeChange}
+              onReset={handleReset}
+              onTogglePause={handleTogglePause}
               onStart={handleStart}
-              onResume={handleResume}
-              onRestart={handleReset}
-              input={controls}
-              resetToken={resetToken}
-              paused={paused}
-              status={telemetry.status}
             />
           </div>
 
