@@ -168,7 +168,6 @@ export default function TruckCanvas({
       onGameOver: (state) => {
         if (onGameOverRef.current) onGameOverRef.current(state);
         postScore({
-          playerName: "Driver",
           distance: state.distanceMeters,
           coins: state.coins,
         }).then(() => getLeaderboard(5).then(publishLeaderboard));

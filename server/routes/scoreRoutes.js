@@ -1,16 +1,17 @@
 const express = require("express");
-const { getLeaderboard, addScore } = require("../store/memoryStore");
+const { getLeaderboard, addScore } = require("../store/scoreStore");
+const { verifyToken } = require("../lib/auth");
 
 const router = express.Router();
 
 // GET /api/leaderboard?limit=10
-router.get("/leaderboard", (req, res) => {
-  const scores = getLeaderboard(req.query.limit);
+router.get("/leaderboard", async (req, res) => {
+  const scores = await getLeaderboard(req.query.limit);
   res.status(200).json({ count: scores.length, scores });
 });
 
 // POST /api/scores { playerName, distance, coins }
-router.post("/scores", (req, res) => {
+router.post("/scores", async (req, res) => {
   const { playerName, distance, coins = 0 } = req.body ?? {};
 
   if (typeof playerName !== "string" || playerName.trim().length === 0) {
@@ -25,7 +26,11 @@ router.post("/scores", (req, res) => {
     return res.status(400).json({ error: "coins must be a non-negative number" });
   }
 
-  const entry = addScore({ playerName, distance, coins });
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : null;
+  const auth = verifyToken(token);
+
+  const entry = await addScore({ playerName, distance, coins, userId: auth ? auth.id : null });
   return res.status(201).json(entry);
 });
 

@@ -1,10 +1,9 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import Link from "next/link";
-import { Info, Server } from "lucide-react";
 import TruckCanvas from "@/components/TruckCanvas";
 import HudControls from "@/components/HudControls";
+import AuthPanel from "@/components/AuthPanel";
 
 const PLACEHOLDER_TELEMETRY = {
   speedKmh: 0,
@@ -102,20 +101,8 @@ export default function HomePage() {
             />
           </div>
 
-          <div className="flex min-h-0 flex-col gap-2 lg:h-full">
-            <Link
-              href="/about"
-              className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3.5 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-amber-400/60 hover:text-amber-300"
-            >
-              <span className="inline-flex items-center gap-2">
-                <Info className="h-4 w-4 text-amber-400" />
-                About this game
-              </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500">
-                <Server className="h-3 w-3" />
-                APK &amp; links
-              </span>
-            </Link>
+          <div className="flex min-h-0 flex-col gap-3 lg:h-full">
+            <AuthPanel />
 
             <div className="min-h-0 flex-1">
               <HudControls

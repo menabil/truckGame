@@ -1,5 +1,10 @@
+require("dotenv").config();
+
 const express = require("express");
 const cors = require("cors");
+const mongoose = require("mongoose");
+const { connectDatabase } = require("./db/mongo");
+const authRoutes = require("./routes/authRoutes");
 const scoreRoutes = require("./routes/scoreRoutes");
 
 const app = express();
@@ -12,10 +17,12 @@ app.get("/health", (req, res) => {
   res.status(200).json({
     status: "ok",
     service: "truck-game-server",
+    database: mongoose.connection.readyState === 1 ? "connected" : "offline",
     timestamp: new Date().toISOString(),
   });
 });
 
+app.use("/api/auth", authRoutes);
 app.use("/api", scoreRoutes);
 
 app.use((req, res) => {
@@ -31,8 +38,10 @@ app.use((err, req, res, next) => {
 });
 
 if (require.main === module) {
-  app.listen(PORT, () => {
-    console.log(`Truck game server listening on http://localhost:${PORT}`);
+  connectDatabase().then(() => {
+    app.listen(PORT, () => {
+      console.log(`Truck game server listening on http://localhost:${PORT}`);
+    });
   });
 }
 

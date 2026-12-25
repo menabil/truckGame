@@ -1,3 +1,5 @@
+import { getAuthHeaders, getPlayerName } from "./authApi";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 
 /**
@@ -7,9 +9,9 @@ export async function postScore({ playerName, distance, coins }) {
   try {
     const response = await fetch(`${API_BASE}/api/scores`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
       body: JSON.stringify({
-        playerName: playerName || "Driver",
+        playerName: playerName || getPlayerName(),
         distance: Math.max(0, Math.round(Number(distance) || 0)),
         coins: Math.max(0, Math.round(Number(coins) || 0)),
       }),
