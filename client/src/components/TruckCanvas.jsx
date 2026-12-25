@@ -4,91 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Fuel, Heart, Play, RotateCcw } from "lucide-react";
 import { GameEngine } from "@/game/engine";
 import { drawTruck } from "@/game/truck";
-import { CAMERA, COLORS, DEFAULT_VEHICLE_ID } from "@/game/constants";
+import { DEFAULT_VEHICLE_ID } from "@/game/constants";
 import { getLeaderboard, postScore } from "@/lib/scoreApi";
 import { useAuthUser } from "@/lib/useAuthUser";
 
-function drawMountainLayer(ctx, offsetX, width, height, color, baselineRatio, amplitude, frequency) {
-  const baseline = height * baselineRatio;
-  ctx.beginPath();
-  ctx.moveTo(0, height);
-
-  for (let x = 0; x <= width + 24; x += 24) {
-    const worldX = x + offsetX;
-    const ridge =
-      Math.abs(Math.sin(worldX * frequency)) * amplitude +
-      Math.sin(worldX * frequency * 2.7) * amplitude * 0.25;
-    ctx.lineTo(x, baseline - ridge);
-  }
-
-  ctx.lineTo(width, height);
-  ctx.closePath();
-  ctx.fillStyle = color;
-  ctx.fill();
-}
-
-function drawTerrain(ctx, drawPoints, camera, height) {
-  if (drawPoints.length < 2) return;
-
-  const bottomY = camera.y + height + 400;
-  ctx.beginPath();
-  ctx.moveTo(drawPoints[0].x, drawPoints[0].y);
-  for (let i = 1; i < drawPoints.length; i += 1) {
-    ctx.lineTo(drawPoints[i].x, drawPoints[i].y);
-  }
-  ctx.lineTo(drawPoints[drawPoints.length - 1].x, bottomY);
-  ctx.lineTo(drawPoints[0].x, bottomY);
-  ctx.closePath();
-
-  const groundGradient = ctx.createLinearGradient(0, camera.y, 0, bottomY);
-  groundGradient.addColorStop(0, COLORS.GROUND_FILL);
-  groundGradient.addColorStop(1, COLORS.GROUND_DEEP);
-  ctx.fillStyle = groundGradient;
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.moveTo(drawPoints[0].x, drawPoints[0].y);
-  for (let i = 1; i < drawPoints.length; i += 1) {
-    ctx.lineTo(drawPoints[i].x, drawPoints[i].y);
-  }
-  ctx.strokeStyle = COLORS.GROUND_EDGE;
-  ctx.lineWidth = 3;
-  ctx.stroke();
-}
-
 function drawScene(ctx, engine, width, height) {
   const { camera, truck } = engine.getState();
-
-  const sky = ctx.createLinearGradient(0, 0, 0, height);
-  sky.addColorStop(0, COLORS.SKY_TOP);
-  sky.addColorStop(1, COLORS.SKY_BOTTOM);
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, width, height);
-
-  drawMountainLayer(
-    ctx,
-    camera.x * CAMERA.PARALLAX_FACTOR,
-    width,
-    height,
-    COLORS.MOUNTAIN_FAR,
-    0.46,
-    68,
-    0.0025
-  );
-  drawMountainLayer(
-    ctx,
-    camera.x * CAMERA.PARALLAX_FACTOR * 1.6,
-    width,
-    height,
-    COLORS.MOUNTAIN_NEAR,
-    0.62,
-    44,
-    0.0042
-  );
+  engine.drawTerrain(ctx, width, height);
 
   ctx.save();
   ctx.translate(-camera.x, -camera.y);
-  drawTerrain(ctx, engine.getDrawPoints(), camera, height);
   drawTruck(ctx, truck);
   ctx.restore();
 }
@@ -100,7 +25,6 @@ export default function TruckCanvas({
   onStart,
   onResume,
   onRestart,
-  input,
   resetToken = 0,
   paused = false,
   status = "ready",
@@ -131,11 +55,20 @@ export default function TruckCanvas({
 
   useEffect(() => {
     userRef.current = user;
-    if (!user) setLeaderboard([]);
-    else getLeaderboard(5).then((scores) => {
-      setLeaderboard(scores);
-      window.dispatchEvent(new CustomEvent("truck-game:leaderboard", { detail: scores }));
-    });
+    let active = true;
+    if (!user) {
+      setLeaderboard([]);
+    } else {
+      getLeaderboard(5).then((scores) => {
+        if (!active) return;
+        setLeaderboard(scores);
+        window.dispatchEvent(new CustomEvent("truck-game:leaderboard", { detail: scores }));
+      });
+    }
+
+    return () => {
+      active = false;
+    };
   }, [user]);
 
   useEffect(() => {
@@ -154,7 +87,9 @@ export default function TruckCanvas({
     const context = canvas.getContext("2d");
     if (!context) return undefined;
 
+    let active = true;
     const publishLeaderboard = (scores) => {
+      if (!active) return;
       setLeaderboard(scores);
       window.dispatchEvent(new CustomEvent("truck-game:leaderboard", { detail: scores }));
       if (onLeaderboardRef.current) onLeaderboardRef.current(scores);
@@ -185,7 +120,7 @@ export default function TruckCanvas({
           distance: state.distanceMeters,
           coins: state.coins,
         }).then(() => {
-          if (userRef.current) getLeaderboard(5).then(publishLeaderboard);
+          if (active && userRef.current) getLeaderboard(5).then(publishLeaderboard);
         });
       },
     });
@@ -218,6 +153,7 @@ export default function TruckCanvas({
     resize();
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(canvas);
+    window.addEventListener("resize", resize);
 
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
@@ -243,8 +179,10 @@ export default function TruckCanvas({
     animationFrameId = window.requestAnimationFrame(frame);
 
     return () => {
+      active = false;
       window.cancelAnimationFrame(animationFrameId);
       resizeObserver.disconnect();
+      window.removeEventListener("resize", resize);
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
@@ -254,12 +192,6 @@ export default function TruckCanvas({
       engineRef.current = null;
     };
   }, []);
-
-  useEffect(() => {
-    if (!engineRef.current) return;
-    engineRef.current.setPointerFlag("gas", Boolean(input?.throttle || input?.gas));
-    engineRef.current.setPointerFlag("brake", Boolean(input?.brake));
-  }, [input]);
 
   useEffect(() => {
     if (!engineRef.current) return;
@@ -280,7 +212,7 @@ export default function TruckCanvas({
 
   const emitResume = () => {
     if (onResume) onResume();
-    else engineRef.current?.resume();
+    engineRef.current?.resume();
   };
 
   const emitPlayAgain = () => {
@@ -302,12 +234,16 @@ export default function TruckCanvas({
           : "Run complete";
 
   return (
-    <div className="relative h-[420px] w-full overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl shadow-black/60 lg:h-full lg:min-h-0">
+    <div className="absolute inset-0 min-w-0 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl shadow-black/60">
       <canvas
         ref={canvasRef}
         aria-label="Truck hill climb game canvas"
         className="block h-full w-full"
       />
+
+      <div className="pointer-events-none absolute inset-x-0 bottom-2 z-10 px-2 text-center text-[10px] leading-4 text-white/75 sm:text-xs sm:leading-5">
+        D / ArrowRight: Gas · A / ArrowLeft: Brake &amp; Tilt · R: Restart · Space / P: Pause
+      </div>
 
       <div className="pointer-events-none absolute left-3 top-3 z-30 w-36 rounded-xl border border-zinc-700/70 bg-zinc-950/80 p-2.5 backdrop-blur">
         <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-400">

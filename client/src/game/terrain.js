@@ -2,6 +2,39 @@ import Matter from "matter-js";
 import { TERRAIN } from "./constants.js";
 
 const { Bodies, Composite } = Matter;
+const SOIL_BAND_OFFSETS = [26, 54, 91, 137, 191, 251];
+const MOUNTAIN_LAYERS = [
+  {
+    baseline: 0.53,
+    amplitude: 76,
+    frequency: 0.0022,
+    parallax: 0.07,
+    seedOffset: 17,
+    topColor: "rgba(115, 137, 157, 0.48)",
+    bottomColor: "rgba(87, 108, 128, 0.58)",
+    ridgeColor: "rgba(205, 218, 227, 0.18)",
+  },
+  {
+    baseline: 0.68,
+    amplitude: 58,
+    frequency: 0.0038,
+    parallax: 0.15,
+    seedOffset: 29,
+    topColor: "#465568",
+    bottomColor: "#293747",
+    ridgeColor: "rgba(179, 194, 207, 0.16)",
+  },
+  {
+    baseline: 0.78,
+    amplitude: 40,
+    frequency: 0.0058,
+    parallax: 0.22,
+    seedOffset: 43,
+    topColor: "#303b47",
+    bottomColor: "#202a34",
+    ridgeColor: "rgba(169, 181, 190, 0.12)",
+  },
+];
 
 function hash1(index, seed) {
   const value = Math.sin(index * 12.9898 + seed * 78.233) * 43758.5453123;
@@ -22,8 +55,10 @@ function smoothNoise(x, wavelength, seed) {
  * Gentle sine + smooth-noise hills with a flat spawn runway.
  */
 export function terrainHeightAt(x, seed = TERRAIN.DEFAULT_SEED) {
+  if (x <= TERRAIN.START_FLAT_LENGTH) return TERRAIN.BASE_Y;
+
   const runway = Math.max(0, Math.min(1, (x - TERRAIN.START_FLAT_LENGTH) / 320));
-  const gentleClimb = -Math.min(Math.max(0, x) * 0.02, 200);
+  const gentleClimb = -Math.min((x - TERRAIN.START_FLAT_LENGTH) * 0.02, 200);
 
   const macroHills =
     Math.sin(x / (TERRAIN.HILL_WAVELENGTH * 2.2) + seed * 0.01) * TERRAIN.HILL_AMPLITUDE * 0.6;
@@ -33,17 +68,39 @@ export function terrainHeightAt(x, seed = TERRAIN.DEFAULT_SEED) {
   const bumps =
     smoothNoise(x, TERRAIN.BUMP_WAVELENGTH, seed + 37) * TERRAIN.BUMP_AMPLITUDE;
 
-  return TERRAIN.BASE_Y + gentleClimb + runway * (macroHills + hills + rolls + bumps);
+  return TERRAIN.BASE_Y + runway * (gentleClimb + macroHills + hills + rolls + bumps);
 }
 
-function buildGroundBody(index, seed) {
-  const width = TERRAIN.SEGMENT_WIDTH;
-  const overlap = TERRAIN.SEAM_OVERLAP;
-  // Extend each slab past both boundaries so adjacent tops overlap with no gaps.
-  const x1 = index * width - overlap;
-  const x2 = (index + 1) * width + overlap;
-  const y1 = terrainHeightAt(x1, seed);
-  const y2 = terrainHeightAt(x2, seed);
+function terrainHeightForSpawn(x, seed, spawnX) {
+  const distance = Math.abs(x - spawnX);
+  const flatRadius = 320;
+  if (distance <= flatRadius) return TERRAIN.BASE_Y;
+
+  const blend = Math.max(0, Math.min(1, (distance - flatRadius) / 320));
+  const smoothBlend = blend * blend * (3 - 2 * blend);
+  return TERRAIN.BASE_Y +
+    (terrainHeightAt(x, seed) - TERRAIN.BASE_Y) * smoothBlend;
+}
+
+export function getTerrainHeightAt(x, seed = TERRAIN.DEFAULT_SEED, flatSpawnX) {
+  const step = TERRAIN.SEGMENT_WIDTH / 2;
+  const leftX = Math.floor(x / step) * step;
+  const blend = (x - leftX) / step;
+  const leftY = flatSpawnX === undefined
+    ? terrainHeightAt(leftX, seed)
+    : terrainHeightForSpawn(leftX, seed, flatSpawnX);
+  const rightY = flatSpawnX === undefined
+    ? terrainHeightAt(leftX + step, seed)
+    : terrainHeightForSpawn(leftX + step, seed, flatSpawnX);
+  return leftY + (rightY - leftY) * blend;
+}
+
+function buildGroundBody(index, seed, flatSpawnX) {
+  const step = TERRAIN.SEGMENT_WIDTH / 2;
+  const x1 = index * step;
+  const x2 = (index + 1) * step;
+  const y1 = getTerrainHeightAt(x1, seed, flatSpawnX);
+  const y2 = getTerrainHeightAt(x2, seed, flatSpawnX);
 
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -53,16 +110,246 @@ function buildGroundBody(index, seed) {
   const centerX = (x1 + x2) / 2 - Math.sin(angle) * (TERRAIN.GROUND_DEPTH / 2);
   const centerY = (y1 + y2) / 2 + Math.cos(angle) * (TERRAIN.GROUND_DEPTH / 2);
 
-  return Bodies.rectangle(centerX, centerY, length + 2, TERRAIN.GROUND_DEPTH, {
+  return Bodies.rectangle(centerX, centerY, length, TERRAIN.GROUND_DEPTH, {
     isStatic: true,
     angle,
-    chamfer: { radius: TERRAIN.SEAM_CHAMFER },
     friction: TERRAIN.SEGMENT_FRICTION,
     frictionStatic: TERRAIN.SEGMENT_FRICTION_STATIC,
     restitution: TERRAIN.SEGMENT_RESTITUTION,
     slop: TERRAIN.SEGMENT_SLOP,
     label: "terrain",
   });
+}
+
+function drawMountainRange(ctx, cameraX, width, height, seed, settings) {
+  const baseline = height * settings.baseline;
+  const offsetX = cameraX * settings.parallax;
+  const gradient = ctx.createLinearGradient(0, baseline - settings.amplitude, 0, height);
+  gradient.addColorStop(0, settings.topColor);
+  gradient.addColorStop(1, settings.bottomColor);
+
+  ctx.beginPath();
+  ctx.moveTo(0, height);
+  for (let x = 0; x <= width + 24; x += 24) {
+    const worldX = x + offsetX;
+    const ridge =
+      Math.abs(Math.sin(worldX * settings.frequency)) * settings.amplitude * 0.72 +
+      Math.sin(worldX * settings.frequency * 2.4 + seed) * settings.amplitude * 0.2 +
+      smoothNoise(worldX, 320, seed + settings.seedOffset) * settings.amplitude * 0.18;
+    ctx.lineTo(x, baseline - ridge);
+  }
+  ctx.lineTo(width, height);
+  ctx.closePath();
+  ctx.fillStyle = gradient;
+  ctx.fill();
+
+  ctx.beginPath();
+  for (let x = 0; x <= width + 24; x += 24) {
+    const worldX = x + offsetX;
+    const ridge =
+      Math.abs(Math.sin(worldX * settings.frequency)) * settings.amplitude * 0.72 +
+      Math.sin(worldX * settings.frequency * 2.4 + seed) * settings.amplitude * 0.2 +
+      smoothNoise(worldX, 320, seed + settings.seedOffset) * settings.amplitude * 0.18;
+    if (x === 0) ctx.moveTo(x, baseline - ridge);
+    else ctx.lineTo(x, baseline - ridge);
+  }
+  ctx.strokeStyle = settings.ridgeColor;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+function drawBackground(ctx, cameraX, width, height, seed) {
+  const sky = ctx.createLinearGradient(0, 0, 0, height);
+  sky.addColorStop(0, "#091322");
+  sky.addColorStop(0.48, "#24364a");
+  sky.addColorStop(0.82, "#7b716e");
+  sky.addColorStop(1, "#d59a68");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, width, height);
+
+  const horizon = ctx.createLinearGradient(0, height * 0.3, 0, height * 0.68);
+  horizon.addColorStop(0, "rgba(251, 191, 126, 0)");
+  horizon.addColorStop(0.72, "rgba(251, 191, 126, 0.18)");
+  horizon.addColorStop(1, "rgba(251, 191, 126, 0)");
+  ctx.fillStyle = horizon;
+  ctx.fillRect(0, height * 0.25, width, height * 0.5);
+
+  const starSpan = width + 180;
+  for (let index = 0; index < 38; index += 1) {
+    const worldX = index * 173 + hash1(index, seed + 91) * 112;
+    const screenX = ((worldX - cameraX * 0.035) % starSpan + starSpan) % starSpan - 70;
+    const starY = height * (0.035 + hash1(index, seed + 109) * 0.34);
+    const radius = 0.45 + hash1(index, seed + 127) * 0.75;
+    ctx.beginPath();
+    ctx.arc(screenX, starY, radius, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(226, 237, 255, ${0.24 + hash1(index, seed + 151) * 0.38})`;
+    ctx.fill();
+  }
+
+  for (let index = 0; index < MOUNTAIN_LAYERS.length; index += 1) {
+    drawMountainRange(ctx, cameraX, width, height, seed, MOUNTAIN_LAYERS[index]);
+  }
+}
+
+function traceSurface(ctx, points) {
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let index = 1; index < points.length; index += 1) {
+    ctx.lineTo(points[index].x, points[index].y);
+  }
+}
+
+function traceGroundBody(ctx, points) {
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let index = 1; index < points.length; index += 1) {
+    ctx.lineTo(points[index].x, points[index].y);
+  }
+  for (let index = points.length - 1; index >= 0; index -= 1) {
+    const previous = points[Math.max(0, index - 1)];
+    const next = points[Math.min(points.length - 1, index + 1)];
+    const dx = next.x - previous.x;
+    const dy = next.y - previous.y;
+    const length = Math.hypot(dx, dy) || 1;
+    ctx.lineTo(
+      points[index].x - (dy / length) * TERRAIN.GROUND_DEPTH,
+      points[index].y + (dx / length) * TERRAIN.GROUND_DEPTH
+    );
+  }
+  ctx.closePath();
+}
+
+function drawSoilBands(ctx, points) {
+  for (let band = 0; band < SOIL_BAND_OFFSETS.length; band += 1) {
+    ctx.beginPath();
+    for (let index = 0; index < points.length; index += 1) {
+      const point = points[index];
+      const ripple = Math.sin(point.x * 0.0031 + band * 1.7) * (3 + band * 0.6);
+      const y = point.y + SOIL_BAND_OFFSETS[band] + ripple;
+      if (index === 0) ctx.moveTo(point.x, y);
+      else ctx.lineTo(point.x, y);
+    }
+    ctx.strokeStyle = band % 2 === 0
+      ? "rgba(224, 172, 119, 0.14)"
+      : "rgba(17, 24, 31, 0.25)";
+    ctx.lineWidth = band < 2 ? 2 : 1;
+    ctx.stroke();
+  }
+}
+
+function drawRockTexture(ctx, points, camera, height, seed, heightAt) {
+  const firstColumn = Math.floor(points[0].x / 72);
+  const lastColumn = Math.ceil(points[points.length - 1].x / 72);
+  const visibleBottom = camera.y + height + 40;
+
+  for (let column = firstColumn; column <= lastColumn; column += 1) {
+    const x = column * 72 + hash1(column, seed + 211) * 34;
+    const surfaceY = heightAt(x);
+    for (let row = 0; row < 8; row += 1) {
+      const y = surfaceY + 28 + row * 42 + hash1(column * 13 + row, seed + 227) * 18;
+      if (y < camera.y - 20 || y > visibleBottom || y > surfaceY + TERRAIN.GROUND_DEPTH - 8) continue;
+
+      const size = 2 + hash1(column + row * 7, seed + 239) * 4;
+      const shade = Math.floor(89 + hash1(column * 3 + row, seed + 251) * 50);
+      ctx.beginPath();
+      ctx.moveTo(x - size, y);
+      ctx.lineTo(x - size * 0.25, y - size * 0.68);
+      ctx.lineTo(x + size, y - size * 0.24);
+      ctx.lineTo(x + size * 0.58, y + size * 0.7);
+      ctx.lineTo(x - size * 0.62, y + size * 0.52);
+      ctx.closePath();
+      ctx.fillStyle = `rgba(${shade}, ${shade - 14}, ${shade - 27}, 0.38)`;
+      ctx.fill();
+    }
+  }
+}
+
+function drawRoadsideMarkers(ctx, points, seed, heightAt) {
+  const firstMarker = Math.floor(points[0].x / 560);
+  const lastMarker = Math.ceil(points[points.length - 1].x / 560);
+  for (let index = firstMarker; index <= lastMarker; index += 1) {
+    const x = index * 560 + 280;
+    const y = heightAt(x);
+    ctx.fillStyle = "rgba(4, 8, 13, 0.28)";
+    ctx.beginPath();
+    ctx.ellipse(x, y + 2, 10, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const post = ctx.createLinearGradient(x - 4, y - 31, x + 4, y - 31);
+    post.addColorStop(0, "#9aa7ad");
+    post.addColorStop(0.42, "#f1eee0");
+    post.addColorStop(1, "#697782");
+    ctx.fillStyle = post;
+    ctx.fillRect(x - 3, y - 31, 6, 31);
+    ctx.fillStyle = "#d35d4c";
+    ctx.fillRect(x - 3, y - 23, 6, 5);
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    ctx.fillRect(x - 2, y - 30, 1, 21);
+  }
+}
+
+function drawTerrain(ctx, points, camera, width, height, seed, heightAt) {
+  drawBackground(ctx, camera.x, width, height, seed);
+  if (points.length < 2) return;
+
+  ctx.save();
+  ctx.translate(-camera.x, -camera.y);
+  traceGroundBody(ctx, points);
+  const soil = ctx.createLinearGradient(0, camera.y, 0, camera.y + height);
+  soil.addColorStop(0, "#514642");
+  soil.addColorStop(0.1, "#684f40");
+  soil.addColorStop(0.38, "#3d3836");
+  soil.addColorStop(0.72, "#292d31");
+  soil.addColorStop(1, "#171e25");
+  ctx.fillStyle = soil;
+  ctx.fill();
+
+  ctx.save();
+  traceGroundBody(ctx, points);
+  ctx.clip();
+  drawSoilBands(ctx, points);
+  drawRockTexture(ctx, points, camera, height, seed, heightAt);
+  ctx.restore();
+
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let index = 1; index < points.length; index += 1) {
+    ctx.lineTo(points[index].x, points[index].y);
+  }
+  for (let index = points.length - 1; index >= 0; index -= 1) {
+    ctx.lineTo(points[index].x, points[index].y + 8);
+  }
+  ctx.closePath();
+  ctx.fillStyle = "#343d41";
+  ctx.fill();
+
+  traceSurface(ctx, points);
+  ctx.strokeStyle = "rgba(233, 220, 190, 0.82)";
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(0, 4);
+  traceSurface(ctx, points);
+  ctx.strokeStyle = "rgba(12, 19, 24, 0.48)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
+
+  for (let track = 0; track < 2; track += 1) {
+    ctx.beginPath();
+    for (let index = 0; index < points.length; index += 1) {
+      const point = points[index];
+      const y = point.y + 3 + track * 2 + Math.sin(point.x * 0.012 + track) * 0.6;
+      if (index === 0) ctx.moveTo(point.x, y);
+      else ctx.lineTo(point.x, y);
+    }
+    ctx.strokeStyle = "rgba(16, 22, 27, 0.2)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  drawRoadsideMarkers(ctx, points, seed, heightAt);
+  ctx.restore();
 }
 
 /**
@@ -72,25 +359,66 @@ function buildGroundBody(index, seed) {
 export function createTerrain(engine, options = {}) {
   const world = engine.world;
   const seed = options.seed ?? TERRAIN.DEFAULT_SEED;
+  const spawnX = options.startX ?? 0;
+  const step = TERRAIN.SEGMENT_WIDTH / 2;
+  const firstRequiredIndex = Math.floor((spawnX - 2000) / step);
   const segments = new Map();
   const bodies = [];
   let drawPoints = [];
-  let firstLoadedIndex = null;
+  let firstLoadedIndex = firstRequiredIndex;
   let lastLoadedIndex = null;
+  let boundaryWall = null;
 
   function heightAt(x) {
-    return terrainHeightAt(x, seed);
+    return getTerrainHeightAt(x, seed, spawnX);
   }
 
-  function rebuildDrawPoints() {
-    if (firstLoadedIndex === null || lastLoadedIndex === null) {
+  function ensureBoundaryWall() {
+    if (boundaryWall) return;
+    boundaryWall = Bodies.rectangle(
+      spawnX - 200,
+      TERRAIN.BASE_Y + TERRAIN.GROUND_DEPTH * 2,
+      20,
+      TERRAIN.GROUND_DEPTH * 8,
+      {
+        isStatic: true,
+        friction: TERRAIN.SEGMENT_FRICTION,
+        restitution: 0,
+        label: "terrain-boundary",
+      }
+    );
+    bodies.push(boundaryWall);
+    Composite.add(world, boundaryWall);
+  }
+
+  function clearBodies() {
+    for (const body of bodies) {
+      Composite.remove(world, body);
+    }
+    segments.clear();
+    bodies.length = 0;
+    drawPoints = [];
+    firstLoadedIndex = firstRequiredIndex;
+    lastLoadedIndex = null;
+    boundaryWall = null;
+  }
+
+  function rebuildDrawPoints(focusX) {
+    if (lastLoadedIndex === null) {
       drawPoints = [];
       return;
     }
 
-    const step = TERRAIN.SEGMENT_WIDTH / 2;
-    const startX = firstLoadedIndex * TERRAIN.SEGMENT_WIDTH;
-    const endX = (lastLoadedIndex + 1) * TERRAIN.SEGMENT_WIDTH;
+    const firstVisibleIndex = Math.max(
+      firstRequiredIndex,
+      Math.floor((focusX - TERRAIN.VIEW_BEHIND) / step)
+    );
+    const lastVisibleIndex = Math.max(
+      firstVisibleIndex,
+      Math.min(lastLoadedIndex, Math.ceil((focusX + TERRAIN.VIEW_AHEAD) / step))
+    );
+    const startX = firstVisibleIndex * step;
+    const endX = (lastVisibleIndex + 1) * step;
     const points = [];
     for (let x = startX; x <= endX; x += step) {
       points.push({ x, y: heightAt(x) });
@@ -98,52 +426,40 @@ export function createTerrain(engine, options = {}) {
     drawPoints = points;
   }
 
-  function update(focusX) {
-    const startX = focusX - TERRAIN.VIEW_BEHIND;
-    const endX = focusX + TERRAIN.VIEW_AHEAD;
-    const firstIndex = Math.floor(startX / TERRAIN.SEGMENT_WIDTH);
-    const lastIndex = Math.ceil(endX / TERRAIN.SEGMENT_WIDTH);
+  function update(focusX = spawnX) {
+    ensureBoundaryWall();
+    const lastIndex = Math.max(
+      firstRequiredIndex,
+      Math.ceil((focusX + 4000) / step)
+    );
 
-    for (let index = firstIndex; index <= lastIndex; index += 1) {
+    const startIndex = lastLoadedIndex === null
+      ? firstRequiredIndex
+      : lastLoadedIndex + 1;
+    for (let index = startIndex; index <= lastIndex; index += 1) {
       if (!segments.has(index)) {
-        const body = buildGroundBody(index, seed);
+        const body = buildGroundBody(index, seed, spawnX);
         segments.set(index, body);
         bodies.push(body);
         Composite.add(world, body);
       }
     }
 
-    for (const [index, body] of segments.entries()) {
-      if (index < firstIndex || index > lastIndex) {
-        Composite.remove(world, body);
-        segments.delete(index);
-        const bodyPosition = bodies.indexOf(body);
-        if (bodyPosition !== -1) bodies.splice(bodyPosition, 1);
-      }
-    }
-
-    firstLoadedIndex = firstIndex;
-    lastLoadedIndex = lastIndex;
-    rebuildDrawPoints();
+    firstLoadedIndex = firstRequiredIndex;
+    lastLoadedIndex = Math.max(lastLoadedIndex ?? firstRequiredIndex - 1, lastIndex);
+    rebuildDrawPoints(focusX);
   }
 
-  function reset() {
-    for (const body of bodies) {
-      Composite.remove(world, body);
-    }
-    segments.clear();
-    bodies.length = 0;
-    drawPoints = [];
-    firstLoadedIndex = null;
-    lastLoadedIndex = null;
-    update(options.startX ?? 0);
+  function reset(focusX = options.startX ?? 0) {
+    clearBodies();
+    update(focusX);
   }
 
   function destroy() {
-    reset();
+    clearBodies();
   }
 
-  update(options.startX ?? 0);
+  update(spawnX);
 
   return {
     seed,
@@ -153,6 +469,9 @@ export function createTerrain(engine, options = {}) {
       return drawPoints;
     },
     heightAt,
+    getTerrainHeightAt: heightAt,
+    draw: (ctx, camera, width, height) =>
+      drawTerrain(ctx, drawPoints, camera, width, height, seed, heightAt),
     update,
     reset,
     destroy,

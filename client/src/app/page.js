@@ -4,7 +4,6 @@ import { useCallback, useState } from "react";
 import Link from "next/link";
 import { LogIn } from "lucide-react";
 import TruckCanvas from "@/components/TruckCanvas";
-import GameControls from "@/components/GameControls";
 import HudControls from "@/components/HudControls";
 
 const PLACEHOLDER_TELEMETRY = {
@@ -20,7 +19,6 @@ const PLACEHOLDER_TELEMETRY = {
 
 export default function HomePage() {
   const [telemetry, setTelemetry] = useState(PLACEHOLDER_TELEMETRY);
-  const [controls, setControls] = useState({ throttle: false, brake: false });
   const [paused, setPaused] = useState(false);
   const [resetToken, setResetToken] = useState(0);
 
@@ -52,21 +50,8 @@ export default function HomePage() {
     });
   }, []);
 
-  const handleThrottleChange = useCallback((pressed) => {
-    setControls((current) => ({ ...current, throttle: Boolean(pressed) }));
-  }, []);
-
-  const handleBrakeChange = useCallback((pressed) => {
-    setControls((current) => ({ ...current, brake: Boolean(pressed) }));
-  }, []);
-
-  const handleTogglePause = useCallback(() => {
-    setPaused((current) => !current);
-  }, []);
-
   const handleReset = useCallback(() => {
     setPaused(false);
-    setControls({ throttle: false, brake: false });
     setTelemetry(PLACEHOLDER_TELEMETRY);
     setResetToken((current) => current + 1);
   }, []);
@@ -84,20 +69,19 @@ export default function HomePage() {
     <>
       <style>{`
         @media (min-width: 1024px) {
-          html, body { height: 100vh; overflow: hidden; }
+          html, body { height: 100vh; height: 100dvh; overflow: hidden; }
           body > main { flex: 1 1 auto; min-height: 0; overflow: hidden; }
         }
       `}</style>
-      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1600px] flex-col overflow-hidden px-4 py-4 sm:px-6 lg:px-6">
-        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="flex min-h-0 flex-col gap-3">
-            <div className="flex min-h-0 flex-1 flex-col">
+      <div className="mx-auto flex w-full max-w-7xl flex-col px-3 py-3 sm:px-6 lg:h-full lg:min-h-0 lg:px-8 lg:py-4">
+        <div className="flex min-w-0 flex-col gap-4 lg:grid lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
+          <section className="flex min-w-0 flex-col gap-3 lg:min-h-0">
+            <div className="relative aspect-[16/10] min-h-[260px] w-full sm:aspect-[16/9] lg:aspect-auto lg:min-h-0 lg:flex-1">
               <TruckCanvas
                 onStateChange={handleStateChange}
                 onStart={handleStart}
                 onResume={handleResume}
                 onRestart={handleReset}
-                input={controls}
                 resetToken={resetToken}
                 paused={paused}
                 status={telemetry.status}
@@ -105,37 +89,22 @@ export default function HomePage() {
                 health={telemetry.health}
               />
             </div>
+          </section>
 
-            <GameControls
-              telemetry={telemetry}
-              onThrottleChange={handleThrottleChange}
-              onBrakeChange={handleBrakeChange}
-              onReset={handleReset}
-              onTogglePause={handleTogglePause}
-              onStart={handleStart}
-            />
-          </div>
-
-          <div className="flex min-h-0 flex-col gap-3 lg:h-full">
-            <Link
-              href="/login"
-              className="flex shrink-0 items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-300 transition hover:bg-amber-500/20"
-            >
-              <LogIn className="h-4 w-4" />
-              Login / Register
-            </Link>
-
-            <div className="min-h-0 flex-1">
-              <HudControls
-                telemetry={telemetry}
-                onThrottleChange={handleThrottleChange}
-                onBrakeChange={handleBrakeChange}
-                onReset={handleReset}
-                onTogglePause={handleTogglePause}
-                onStart={handleStart}
-              />
+          <aside className="flex w-full min-w-0 flex-col gap-3 lg:h-full lg:min-h-0 lg:w-[320px] xl:w-[360px]">
+            <div className="min-h-0 min-w-0 lg:flex-1 lg:overflow-y-auto">
+              <HudControls telemetry={telemetry} />
             </div>
-          </div>
+            <div className="mt-auto border-t border-white/10 pt-3">
+              <Link
+                href="/login"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-300 transition hover:bg-amber-500/20"
+              >
+                <LogIn className="h-4 w-4" />
+                Login / Register
+              </Link>
+            </div>
+          </aside>
         </div>
       </div>
     </>

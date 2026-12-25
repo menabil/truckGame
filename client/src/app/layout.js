@@ -38,9 +38,9 @@ export default function RootLayout({ children }) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
     >
-      <body className="flex min-h-screen flex-col bg-zinc-950 text-zinc-100 antialiased">
+      <body className="flex min-h-screen min-w-0 flex-col overflow-x-hidden bg-zinc-950 text-zinc-100 antialiased">
         <Header />
-        <main className="flex-1">{children}</main>
+        <main className="min-w-0 flex-1">{children}</main>
         <Footer />
       </body>
     </html>

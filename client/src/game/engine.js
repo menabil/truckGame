@@ -1,5 +1,12 @@
 import Matter from "matter-js";
-import { CAMERA, DEFAULT_VEHICLE_ID, GAMEPLAY, getVehicleConfig, PHYSICS, TERRAIN } from "./constants.js";
+import {
+  DEFAULT_VEHICLE_ID,
+  GAMEPLAY,
+  getVehicleConfig,
+  INPUT_KEYS,
+  PHYSICS,
+  TERRAIN,
+} from "./constants.js";
 import { createTerrain } from "./terrain.js";
 import { createTruck } from "./truck.js";
 
@@ -35,7 +42,8 @@ export class GameEngine {
     };
     this.seed = options.seed ?? TERRAIN.DEFAULT_SEED;
     this.spawnX = options.spawnX ?? 140;
-    this.selectedVehicleId = getVehicleConfig(options.selectedVehicleId ?? DEFAULT_VEHICLE_ID).id;
+    this.vehicleConfig = getVehicleConfig(options.selectedVehicleId ?? DEFAULT_VEHICLE_ID);
+    this.selectedVehicleId = this.vehicleConfig.id;
 
     this.matterEngine = Engine.create({
       gravity: { x: 0, y: PHYSICS.GRAVITY_Y },
@@ -46,15 +54,18 @@ export class GameEngine {
       enableSleeping: true,
     });
 
-    this.terrain = createTerrain(this.matterEngine, { seed: this.seed });
+    this.terrain = createTerrain(this.matterEngine, { seed: this.seed, startX: this.spawnX });
     this.truck = createTruck(
       this.matterEngine.world,
       this.spawnX,
-      this.terrain.heightAt(this.spawnX),
-      getVehicleConfig(this.selectedVehicleId)
+      this.terrain.getTerrainHeightAt(this.spawnX),
+      this.vehicleConfig,
+      this.terrain.getTerrainHeightAt
     );
+    this.isIdleLocked = false;
+    this.setIdleLocked(true);
 
-    this.keyboard = { gas: false, brake: false };
+    this.keyboard = { gas: false, brake: false, pause: false };
     this.pointer = { gas: false, brake: false };
     this.accumulator = 0;
     this.status = "ready";
@@ -101,16 +112,28 @@ export class GameEngine {
     }
   }
 
-  // Keyboard: ArrowRight/D = gas, ArrowLeft/A = brake, R = restart.
+  // Keyboard: configured throttle/brake keys, P/Space pause, and R restart.
   handleKeyDown(code) {
-    if (code === "ArrowRight" || code === "KeyD") {
+    if (INPUT_KEYS.THROTTLE.includes(code)) {
+      if (this.status === "paused" || this.status === "gameOver") return true;
+      if (this.status === "ready") this.start();
+      this.setIdleLocked(false);
       this.keyboard.gas = true;
-      if (this.status === "ready") this.status = "running";
       return true;
     }
-    if (code === "ArrowLeft" || code === "KeyA") {
+    if (INPUT_KEYS.BRAKE.includes(code)) {
+      if (this.status === "paused" || this.status === "gameOver") return true;
+      if (this.status === "ready") this.start();
+      this.setIdleLocked(false);
       this.keyboard.brake = true;
-      if (this.status === "ready") this.status = "running";
+      return true;
+    }
+    if (code === "Space" || code === "KeyP") {
+      if (!this.keyboard.pause) {
+        this.keyboard.pause = true;
+        if (this.status === "running") this.pause();
+        else if (this.status === "paused") this.resume();
+      }
       return true;
     }
     if (code === "KeyR") {
@@ -121,12 +144,16 @@ export class GameEngine {
   }
 
   handleKeyUp(code) {
-    if (code === "ArrowRight" || code === "KeyD") {
+    if (INPUT_KEYS.THROTTLE.includes(code)) {
       this.keyboard.gas = false;
       return true;
     }
-    if (code === "ArrowLeft" || code === "KeyA") {
+    if (INPUT_KEYS.BRAKE.includes(code)) {
       this.keyboard.brake = false;
+      return true;
+    }
+    if (code === "Space" || code === "KeyP") {
+      this.keyboard.pause = false;
       return true;
     }
     return false;
@@ -135,13 +162,17 @@ export class GameEngine {
   clearKeyboard() {
     this.keyboard.gas = false;
     this.keyboard.brake = false;
+    this.keyboard.pause = false;
   }
 
   // Pointer flags come from on-screen Gas/Brake buttons via React props.
   setPointerFlag(flag, pressed) {
     if (flag !== "gas" && flag !== "brake") return;
+    if (pressed && this.status === "ready") this.start();
     this.pointer[flag] = Boolean(pressed);
-    if (pressed && this.status === "ready") this.status = "running";
+    if (pressed) {
+      this.setIdleLocked(false);
+    }
   }
 
   setInput(input = {}) {
@@ -156,11 +187,18 @@ export class GameEngine {
     };
   }
 
+  setIdleLocked(locked) {
+    this.isIdleLocked = Boolean(locked);
+    this.truck.setIdleLocked(this.isIdleLocked);
+  }
+
   setViewport(width, height) {
     this.viewport.width = Math.max(1, width);
     this.viewport.height = Math.max(1, height);
-    this.cameraInitialized = false;
-    this.updateCamera();
+    if (!this.isIdleLocked) {
+      this.cameraInitialized = false;
+      this.updateCamera();
+    }
   }
 
   getHeightAt(x) {
@@ -171,6 +209,10 @@ export class GameEngine {
     return this.terrain.drawPoints;
   }
 
+  drawTerrain(ctx, width, height) {
+    this.terrain.draw(ctx, this.camera, width, height);
+  }
+
   getPickups() {
     return Array.from(this.pickups.values());
   }
@@ -179,17 +221,28 @@ export class GameEngine {
    * Removes all old truck bodies/constraints and creates a fresh one for the
    * selected vehicle so vehicle switches and restarts never leak Matter bodies.
    */
-  rebuildTruck() {
+  rebuildWorldAtSpawn() {
     if (this.truck) {
       this.truck.destroy();
       this.truck = null;
     }
+    if (this.terrain) {
+      this.terrain.destroy();
+      this.terrain = null;
+    }
+
+    this.terrain = createTerrain(this.matterEngine, {
+      seed: this.seed,
+      startX: this.spawnX,
+    });
     this.truck = createTruck(
       this.matterEngine.world,
       this.spawnX,
-      this.terrain.heightAt(this.spawnX),
-      getVehicleConfig(this.selectedVehicleId)
+      this.terrain.getTerrainHeightAt(this.spawnX),
+      this.vehicleConfig,
+      this.terrain.getTerrainHeightAt
     );
+    this.truck.setIdleLocked(this.isIdleLocked);
     this.cameraInitialized = false;
     this.updateCamera();
   }
@@ -197,15 +250,16 @@ export class GameEngine {
   setVehicle(vehicleId) {
     const config = getVehicleConfig(vehicleId);
     if (config.id === this.selectedVehicleId) return;
+    this.vehicleConfig = config;
     this.selectedVehicleId = config.id;
-    this.rebuildTruck();
+    this.rebuildWorldAtSpawn();
     this.clearRunState();
     this.emitState();
     if (this.onRestart) this.onRestart(this.getState());
   }
 
   clearRunState() {
-    this.keyboard = { gas: false, brake: false };
+    this.keyboard = { gas: false, brake: false, pause: false };
     this.pointer = { gas: false, brake: false };
     this.accumulator = 0;
     this.status = "ready";
@@ -218,10 +272,16 @@ export class GameEngine {
     this.pickups.clear();
     this.nextPickupIndex = 1;
     this.spawnPickupsAhead(this.spawnX + TERRAIN.VIEW_AHEAD);
+    this.setIdleLocked(true);
   }
 
   start() {
-    if (this.status === "ready" || this.status === "paused") {
+    if (this.status === "ready") {
+      this.rebuildWorldAtSpawn();
+      this.clearRunState();
+      this.status = "running";
+      this.emitState();
+    } else if (this.status === "paused") {
       this.status = "running";
       this.emitState();
     }
@@ -231,6 +291,10 @@ export class GameEngine {
     if (this.status === "running") {
       this.status = "paused";
       this.accumulator = 0;
+      this.keyboard.gas = false;
+      this.keyboard.brake = false;
+      this.pointer = { gas: false, brake: false };
+      this.setIdleLocked(true);
       this.emitState();
     }
   }
@@ -246,8 +310,9 @@ export class GameEngine {
     if (this.status === "gameOver") return;
     this.status = "gameOver";
     this.gameOverReason = reason;
-    this.keyboard = { gas: false, brake: false };
+    this.keyboard = { gas: false, brake: false, pause: false };
     this.pointer = { gas: false, brake: false };
+    this.isIdleLocked = true;
     this.emitState();
     if (this.onGameOver) this.onGameOver(this.getState());
   }
@@ -295,21 +360,50 @@ export class GameEngine {
 
   fixedUpdate() {
     const input = this.getCombinedInput();
+    if (input.gas || input.brake) {
+      this.setIdleLocked(false);
+    } else if (
+      Math.hypot(this.truck.chassis.velocity.x, this.truck.chassis.velocity.y) <= 0.08 &&
+      Math.abs(this.truck.chassis.angularVelocity) <= 0.008
+    ) {
+      this.setIdleLocked(true);
+    }
 
-    const activeGas = this.fuel > 0 && input.gas;
+    const speedKmh =
+      Math.abs(this.truck.chassis.velocity.x) *
+      (1000 / PHYSICS.FIXED_STEP_MS / PHYSICS.PIXELS_PER_METER) *
+      3.6;
+
+    const activeGas =
+      this.fuel > 0 &&
+      input.gas &&
+      speedKmh < this.vehicleConfig.maxSpeed;
     const activeBrake = input.brake;
+    const isGrounded = this.truck.wheels.some(
+      (wheel) =>
+        wheel.position.y + this.vehicleConfig.wheelRadius >=
+        this.terrain.getTerrainHeightAt(wheel.position.x) - 3
+    );
 
     // No torque, tilt, or correction forces while idle — the truck rests naturally.
     if (activeGas || activeBrake) {
       this.truck.applyInput({ gas: activeGas, brake: activeBrake });
-      this.truck.applyAirTilt(activeGas ? -1 : 1, true);
+      if (activeBrake && !isGrounded) this.truck.applyAirTilt(1, true);
     }
 
     if (this.fuel > 0 && input.gas) {
       this.fuel = Math.max(0, this.fuel - GAMEPLAY.FUEL_BURN_PER_STEP);
     }
 
-    Engine.update(this.matterEngine, PHYSICS.FIXED_STEP_MS);
+    if (this.isIdleLocked) {
+      this.truck.setIdleLocked(true);
+    } else {
+      this.terrain.update(this.truck.chassis.position.x);
+      Engine.update(this.matterEngine, PHYSICS.FIXED_STEP_MS);
+      this.truck.clampSuspensionTravel();
+      this.truck.clampAngularVelocity();
+      if (!input.gas && !input.brake) this.truck.stabilizeIdle();
+    }
 
     const snapshot = this.truck.getState(this.spawnX);
     this.distanceMeters = snapshot.distanceMeters;
@@ -328,20 +422,19 @@ export class GameEngine {
   }
 
   updateCamera() {
-    // Camera X follows the truck; Y follows gently so climbs stay framed.
-    const targetX = this.truck.chassis.position.x - this.viewport.width * CAMERA.TRUCK_SCREEN_RATIO;
-    const targetY = this.truck.chassis.position.y - this.viewport.height * CAMERA.TRUCK_SCREEN_Y_RATIO;
+    const targetCameraX = this.truck.chassis.position.x - this.viewport.width * 0.30;
+    const targetCameraY = this.truck.chassis.position.y - this.viewport.height * 0.55;
 
     if (!this.cameraInitialized) {
-      this.camera.x = targetX;
-      this.camera.y = targetY;
+      this.camera.x = targetCameraX;
+      this.camera.y = targetCameraY;
       this.cameraInitialized = true;
       return;
     }
 
-    // Smooth camera follow with no shake or oscillating offset.
-    this.camera.x += (targetX - this.camera.x) * CAMERA.SMOOTHING;
-    this.camera.y += (targetY - this.camera.y) * CAMERA.SMOOTHING * 0.5;
+    if (this.isIdleLocked) return;
+    this.camera.x = targetCameraX;
+    this.camera.y = targetCameraY;
   }
 
   step(deltaMs) {
@@ -387,17 +480,11 @@ export class GameEngine {
 
   reset(newSeed, vehicleId) {
     if (vehicleId !== undefined) {
-      this.selectedVehicleId = getVehicleConfig(vehicleId).id;
+      this.vehicleConfig = getVehicleConfig(vehicleId);
+      this.selectedVehicleId = this.vehicleConfig.id;
     }
-    if (newSeed !== undefined) {
-      this.seed = newSeed;
-      this.terrain.destroy();
-      this.terrain = createTerrain(this.matterEngine, { seed: this.seed });
-    } else {
-      this.terrain.reset();
-    }
-
-    this.rebuildTruck();
+    if (newSeed !== undefined) this.seed = newSeed;
+    this.rebuildWorldAtSpawn();
     this.clearRunState();
     this.emitState();
   }
