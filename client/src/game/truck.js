@@ -720,7 +720,7 @@ export function createTruck(
       density: config.chassisDensity,
       friction: config.chassisFriction,
       frictionStatic: TRUCK.CHASSIS_FRICTION_STATIC,
-      frictionAir: Math.max(TRUCK.CHASSIS_FRICTION_AIR, 0.03),
+      frictionAir: 0.012,
       restitution: 0,
       slop: TRUCK.SLOP,
       collisionFilter: { group: truckGroup },
@@ -744,7 +744,7 @@ export function createTruck(
     density: config.wheelDensity,
     friction: config.wheelFriction,
     frictionStatic: TRUCK.WHEEL_FRICTION_STATIC,
-    frictionAir: Math.max(TRUCK.WHEEL_FRICTION_AIR, 0.02),
+    frictionAir: 0.008,
     restitution: 0,
     slop: TRUCK.SLOP,
     collisionFilter: { group: truckGroup },
@@ -858,16 +858,16 @@ export function createTruck(
       (config.maxSpeed * PHYSICS.PIXELS_PER_METER) / (3.6 * (1000 / PHYSICS.FIXED_STEP_MS));
     if (gas && chassis.velocity.x < maxSpeedVelocity) {
       for (const wheel of wheels) {
-        if (wheel.angularVelocity > -config.maxWheelAngularVelocity) {
-          wheel.torque -= config.torque;
+        if (wheel.angularVelocity < config.maxWheelAngularVelocity) {
+          wheel.torque += config.torque;
         }
       }
     }
 
     if (reverse) {
       for (const wheel of wheels) {
-        if (wheel.angularVelocity < TRUCK.MAX_WHEEL_ANGULAR_VELOCITY) {
-          wheel.torque += TRUCK.REVERSE_TORQUE;
+        if (wheel.angularVelocity > -TRUCK.MAX_WHEEL_ANGULAR_VELOCITY) {
+          wheel.torque -= TRUCK.REVERSE_TORQUE;
         }
       }
     }
@@ -901,73 +901,20 @@ export function createTruck(
       Body.setAngularVelocity(chassis, Math.sign(chassis.angularVelocity) * chassisLimit);
     }
 
-    const sharedWheelAngle = (wheels[0].angle + wheels[1].angle) / 2;
-    const wheelSpeed = (wheels[0].angularVelocity + wheels[1].angularVelocity) / 2;
-    const sharedWheelSpeed = Math.max(
-      -config.maxWheelAngularVelocity,
-      Math.min(config.maxWheelAngularVelocity, wheelSpeed)
-    );
     for (const wheel of wheels) {
-      Body.setAngle(wheel, sharedWheelAngle);
-      Body.setAngularVelocity(wheel, sharedWheelSpeed);
+      const clampedSpeed = Math.max(
+        -config.maxWheelAngularVelocity,
+        Math.min(config.maxWheelAngularVelocity, wheel.angularVelocity)
+      );
+      if (clampedSpeed !== wheel.angularVelocity) {
+        Body.setAngularVelocity(wheel, clampedSpeed);
+      }
     }
   }
 
   function clampSuspensionTravel() {
-    const angle = chassis.angle;
-    const cosine = Math.cos(angle);
-    const sine = Math.sin(angle);
-    const anchorY = config.suspensionY - centerOfMassOffsetY;
-    const bodyBottom = chassisHeight / 2 - centerOfMassOffsetY;
-    const minLength = Math.max(
-      config.minSuspensionLength ?? config.suspensionLength * 0.6,
-      bodyBottom + config.wheelRadius + 0.75 - anchorY
-    );
-    const maxLength = Math.max(
-      minLength,
-      config.maxSuspensionLength ?? config.suspensionLength * 1.4
-    );
-
-    for (let index = 0; index < wheels.length; index += 1) {
-      const wheel = wheels[index];
-      const side = index === 0 ? -1 : 1;
-      const deltaX = wheel.position.x - chassis.position.x;
-      const deltaY = wheel.position.y - chassis.position.y;
-      const localX = deltaX * cosine + deltaY * sine;
-      const localY = -deltaX * sine + deltaY * cosine;
-      const travel = localY - anchorY;
-      const clampedTravel = Math.max(minLength, Math.min(maxLength, travel));
-      const targetX = side * config.wheelOffsetX;
-      const targetY = anchorY + clampedTravel;
-      const targetPosition = {
-        x: chassis.position.x + targetX * cosine - targetY * sine,
-        y: chassis.position.y + targetX * sine + targetY * cosine,
-      };
-
-      if (Math.abs(localX - targetX) > 0.01 || Math.abs(localY - targetY) > 0.01) {
-        Body.setPosition(wheel, targetPosition);
-      }
-
-      const offsetX = wheel.position.x - chassis.position.x;
-      const offsetY = wheel.position.y - chassis.position.y;
-      const anchorVelocityX = chassis.velocity.x - chassis.angularVelocity * offsetY;
-      const anchorVelocityY = chassis.velocity.y + chassis.angularVelocity * offsetX;
-      const relativeX = wheel.velocity.x - anchorVelocityX;
-      const relativeY = wheel.velocity.y - anchorVelocityY;
-      const relativeLocalY = -relativeX * sine + relativeY * cosine;
-      const atLowerLimit = clampedTravel <= minLength + 0.01;
-      const atUpperLimit = clampedTravel >= maxLength - 0.01;
-
-      if ((atLowerLimit && relativeLocalY < 0) || (atUpperLimit && relativeLocalY > 0)) {
-        const relativeLocalX = relativeX * cosine + relativeY * sine;
-        const adjustedX = relativeLocalX * cosine;
-        const adjustedY = relativeLocalX * sine;
-        Body.setVelocity(wheel, {
-          x: anchorVelocityX + adjustedX,
-          y: anchorVelocityY + adjustedY,
-        });
-      }
-    }
+    // Let Matter.js suspension constraints handle wheel travel naturally
+    // without teleporting wheel positions (which creates fake opposite velocity).
   }
 
   function stabilizeIdle() {

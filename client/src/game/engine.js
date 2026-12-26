@@ -1,10 +1,12 @@
 import Matter from "matter-js";
 import {
+  CAMERA,
   DEFAULT_VEHICLE_ID,
   GAMEPLAY,
   getVehicleConfig,
   INPUT_KEYS,
   PHYSICS,
+  REPLAY,
   TERRAIN,
 } from "./constants.js";
 import { createTerrain } from "./terrain.js";
@@ -65,7 +67,7 @@ export class GameEngine {
     this.isIdleLocked = false;
     this.setIdleLocked(true);
 
-    this.keyboard = { gas: false, brake: false, pause: false };
+    this.keyboard = { gas: false, brake: false, reverse: false, pause: false };
     this.pointer = { gas: false, brake: false };
     this.accumulator = 0;
     this.status = "ready";
@@ -75,6 +77,9 @@ export class GameEngine {
     this.coins = 0;
     this.distanceMeters = 0;
     this.score = 0;
+    this.inputHistory = [];
+    this.replayComplete = true;
+    this.pauseResetPending = false;
     this.pickups = new Map();
     this.nextPickupIndex = 1;
     this.camera = { x: 0, y: 0 };
@@ -128,6 +133,13 @@ export class GameEngine {
       this.keyboard.brake = true;
       return true;
     }
+    if (INPUT_KEYS.REVERSE.includes(code)) {
+      if (this.status === "paused" || this.status === "gameOver") return true;
+      if (this.status === "ready") this.start();
+      this.setIdleLocked(false);
+      this.keyboard.reverse = true;
+      return true;
+    }
     if (code === "Space" || code === "KeyP") {
       if (!this.keyboard.pause) {
         this.keyboard.pause = true;
@@ -152,6 +164,10 @@ export class GameEngine {
       this.keyboard.brake = false;
       return true;
     }
+    if (INPUT_KEYS.REVERSE.includes(code)) {
+      this.keyboard.reverse = false;
+      return true;
+    }
     if (code === "Space" || code === "KeyP") {
       this.keyboard.pause = false;
       return true;
@@ -162,12 +178,14 @@ export class GameEngine {
   clearKeyboard() {
     this.keyboard.gas = false;
     this.keyboard.brake = false;
+    this.keyboard.reverse = false;
     this.keyboard.pause = false;
   }
 
-  // Pointer flags come from on-screen Gas/Brake buttons via React props.
+  // Pointer flags are driven by the on-screen Gas/Brake controls.
   setPointerFlag(flag, pressed) {
     if (flag !== "gas" && flag !== "brake") return;
+    if (pressed && (this.status === "paused" || this.status === "gameOver")) return;
     if (pressed && this.status === "ready") this.start();
     this.pointer[flag] = Boolean(pressed);
     if (pressed) {
@@ -184,6 +202,7 @@ export class GameEngine {
     return {
       gas: this.keyboard.gas || this.pointer.gas,
       brake: this.keyboard.brake || this.pointer.brake,
+      reverse: this.keyboard.reverse,
     };
   }
 
@@ -259,7 +278,7 @@ export class GameEngine {
   }
 
   clearRunState() {
-    this.keyboard = { gas: false, brake: false, pause: false };
+    this.keyboard = { gas: false, brake: false, reverse: false, pause: false };
     this.pointer = { gas: false, brake: false };
     this.accumulator = 0;
     this.status = "ready";
@@ -269,6 +288,9 @@ export class GameEngine {
     this.coins = 0;
     this.distanceMeters = 0;
     this.score = 0;
+    this.inputHistory = [];
+    this.replayComplete = true;
+    this.pauseResetPending = false;
     this.pickups.clear();
     this.nextPickupIndex = 1;
     this.spawnPickupsAhead(this.spawnX + TERRAIN.VIEW_AHEAD);
@@ -293,8 +315,10 @@ export class GameEngine {
       this.accumulator = 0;
       this.keyboard.gas = false;
       this.keyboard.brake = false;
+      this.keyboard.reverse = false;
       this.pointer = { gas: false, brake: false };
       this.setIdleLocked(true);
+      this.pauseResetPending = true;
       this.emitState();
     }
   }
@@ -310,11 +334,13 @@ export class GameEngine {
     if (this.status === "gameOver") return;
     this.status = "gameOver";
     this.gameOverReason = reason;
-    this.keyboard = { gas: false, brake: false, pause: false };
+    this.keyboard = { gas: false, brake: false, reverse: false, pause: false };
     this.pointer = { gas: false, brake: false };
     this.isIdleLocked = true;
     this.emitState();
-    if (this.onGameOver) this.onGameOver(this.getState());
+    if (this.onGameOver) {
+      this.onGameOver({ ...this.getState(), replay: this.getReplay() });
+    }
   }
 
   spawnPickupsAhead(focusX) {
@@ -360,7 +386,19 @@ export class GameEngine {
 
   fixedUpdate() {
     const input = this.getCombinedInput();
-    if (input.gas || input.brake) {
+    let inputMask = 0;
+    if (input.gas) inputMask |= REPLAY.INPUT.GAS;
+    if (input.brake) inputMask |= REPLAY.INPUT.BRAKE;
+    if (input.reverse) inputMask |= REPLAY.INPUT.REVERSE;
+    if (this.pauseResetPending) inputMask |= REPLAY.INPUT.PAUSE_RESET;
+    if (this.inputHistory.length < REPLAY.MAX_STEPS) {
+      this.inputHistory.push(inputMask);
+    } else {
+      this.replayComplete = false;
+    }
+    this.pauseResetPending = false;
+
+    if (input.gas || input.brake || input.reverse) {
       this.setIdleLocked(false);
     } else if (
       Math.hypot(this.truck.chassis.velocity.x, this.truck.chassis.velocity.y) <= 0.08 &&
@@ -379,6 +417,7 @@ export class GameEngine {
       input.gas &&
       speedKmh < this.vehicleConfig.maxSpeed;
     const activeBrake = input.brake;
+    const activeReverse = input.reverse && speedKmh < this.vehicleConfig.maxSpeed;
     const isGrounded = this.truck.wheels.some(
       (wheel) =>
         wheel.position.y + this.vehicleConfig.wheelRadius >=
@@ -386,8 +425,8 @@ export class GameEngine {
     );
 
     // No torque, tilt, or correction forces while idle — the truck rests naturally.
-    if (activeGas || activeBrake) {
-      this.truck.applyInput({ gas: activeGas, brake: activeBrake });
+    if (activeGas || activeBrake || activeReverse) {
+      this.truck.applyInput({ gas: activeGas, brake: activeBrake, reverse: activeReverse });
       if (activeBrake && !isGrounded) this.truck.applyAirTilt(1, true);
     }
 
@@ -402,7 +441,7 @@ export class GameEngine {
       Engine.update(this.matterEngine, PHYSICS.FIXED_STEP_MS);
       this.truck.clampSuspensionTravel();
       this.truck.clampAngularVelocity();
-      if (!input.gas && !input.brake) this.truck.stabilizeIdle();
+      if (!input.gas && !input.brake && !input.reverse) this.truck.stabilizeIdle();
     }
 
     const snapshot = this.truck.getState(this.spawnX);
@@ -421,6 +460,32 @@ export class GameEngine {
     }
   }
 
+  replayStep(inputMask) {
+    const validMask =
+      REPLAY.INPUT.GAS |
+      REPLAY.INPUT.BRAKE |
+      REPLAY.INPUT.REVERSE |
+      REPLAY.INPUT.PAUSE_RESET;
+    if (this.status !== "running" || !Number.isInteger(inputMask) || inputMask & ~validMask) {
+      return false;
+    }
+
+    if (inputMask & REPLAY.INPUT.PAUSE_RESET) {
+      this.setIdleLocked(true);
+      this.accumulator = 0;
+    }
+    this.pauseResetPending = false;
+    this.keyboard = {
+      gas: Boolean(inputMask & REPLAY.INPUT.GAS),
+      brake: Boolean(inputMask & REPLAY.INPUT.BRAKE),
+      reverse: Boolean(inputMask & REPLAY.INPUT.REVERSE),
+      pause: false,
+    };
+    this.pointer = { gas: false, brake: false };
+    this.fixedUpdate();
+    return true;
+  }
+
   updateCamera() {
     const targetCameraX = this.truck.chassis.position.x - this.viewport.width * 0.30;
     const targetCameraY = this.truck.chassis.position.y - this.viewport.height * 0.55;
@@ -433,8 +498,8 @@ export class GameEngine {
     }
 
     if (this.isIdleLocked) return;
-    this.camera.x = targetCameraX;
-    this.camera.y = targetCameraY;
+    this.camera.x += (targetCameraX - this.camera.x) * CAMERA.SMOOTHING;
+    this.camera.y += (targetCameraY - this.camera.y) * CAMERA.SMOOTHING;
   }
 
   step(deltaMs) {
@@ -453,7 +518,7 @@ export class GameEngine {
     }
 
     this.updateCamera();
-    this.emitState();
+    if (this.status === "running") this.emitState();
   }
 
   getState() {
@@ -471,6 +536,16 @@ export class GameEngine {
       camera: { ...this.camera },
       truck: truckState,
       input: this.getCombinedInput(),
+    };
+  }
+
+  getReplay() {
+    return {
+      version: REPLAY.VERSION,
+      seed: this.seed,
+      vehicleId: this.selectedVehicleId,
+      complete: this.replayComplete,
+      inputs: Uint8Array.from(this.inputHistory),
     };
   }
 

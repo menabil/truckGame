@@ -9,8 +9,30 @@ const scoreRoutes = require("./routes/scoreRoutes");
 
 const app = express();
 const PORT = Number(process.env.PORT) || 4000;
+const configuredOrigins = (process.env.CLIENT_ORIGINS || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const allowedOrigins = new Set(
+  configuredOrigins.length > 0
+    ? configuredOrigins
+    : process.env.NODE_ENV === "production"
+      ? []
+      : ["http://localhost:3000"]
+);
 
-app.use(cors());
+if (process.env.NODE_ENV === "production" && allowedOrigins.size === 0) {
+  throw new Error("CLIENT_ORIGINS must be configured in production");
+}
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin) return callback(null, false);
+      return callback(null, allowedOrigins.has(origin));
+    },
+  })
+);
 app.use(express.json());
 
 app.get("/health", (req, res) => {

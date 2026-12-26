@@ -1,27 +1,36 @@
-import { getAuthHeaders, getPlayerName } from "./authApi";
+import { getAuthHeaders } from "./authApi";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 
-/**
- * Posts a finished run to the Express API. Silently returns null when offline.
- */
-export async function postScore({ playerName, distance, coins }) {
-  try {
-    const response = await fetch(`${API_BASE}/api/scores`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
-      body: JSON.stringify({
-        playerName: playerName || getPlayerName(),
-        distance: Math.max(0, Math.round(Number(distance) || 0)),
-        coins: Math.max(0, Math.round(Number(coins) || 0)),
-      }),
-      signal: AbortSignal.timeout(2500),
-    });
-    if (!response.ok) return null;
-    return await response.json();
-  } catch {
-    return null;
+function encodeInputs(inputs) {
+  let binary = "";
+  for (let offset = 0; offset < inputs.length; offset += 0x8000) {
+    binary += String.fromCharCode(...inputs.subarray(offset, offset + 0x8000));
   }
+  return btoa(binary);
+}
+
+/**
+ * Posts a finished run for server-side replay verification.
+ */
+export async function postScore({ replay }) {
+  if (!replay?.complete || !(replay.inputs instanceof Uint8Array)) {
+    throw new Error("This run exceeded the replay verification limit and cannot be submitted.");
+  }
+
+  const response = await fetch(`${API_BASE}/api/scores`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    body: JSON.stringify({
+      replay: { ...replay, inputs: encodeInputs(replay.inputs) },
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(data?.error || `Score submission failed (${response.status}).`);
+  }
+  return data;
 }
 
 /**

@@ -1,7 +1,7 @@
 const express = require("express");
-const mongoose = require("mongoose");
 const User = require("../models/User");
 const { hashPassword, verifyPassword, signToken, authMiddleware } = require("../lib/auth");
+const ensureDatabase = require("../lib/ensureDatabase");
 
 const router = express.Router();
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -12,14 +12,6 @@ function publicUser(user) {
     username: user.username,
     email: user.email,
   };
-}
-
-function ensureDatabase(res) {
-  if (mongoose.connection.readyState !== 1) {
-    res.status(503).json({ error: "Database is not connected" });
-    return false;
-  }
-  return true;
 }
 
 // POST /api/auth/register { username, email, password }
@@ -49,7 +41,7 @@ router.post("/register", async (req, res) => {
     const user = await User.create({
       username: cleanUsername,
       email: cleanEmail,
-      passwordHash: hashPassword(password),
+      passwordHash: await hashPassword(password),
     });
 
     return res.status(201).json({ token: signToken(user), user: publicUser(user) });
@@ -77,7 +69,7 @@ router.post("/login", async (req, res) => {
       ? { email: login.toLowerCase() }
       : { username: login };
     const user = await User.findOne(query);
-    if (!user || !verifyPassword(password, user.passwordHash)) {
+    if (!user || !(await verifyPassword(password, user.passwordHash))) {
       return res.status(401).json({ error: "Invalid username/email or password" });
     }
 

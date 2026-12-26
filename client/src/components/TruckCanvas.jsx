@@ -8,12 +8,68 @@ import { DEFAULT_VEHICLE_ID } from "@/game/constants";
 import { getLeaderboard, postScore } from "@/lib/scoreApi";
 import { useAuthUser } from "@/lib/useAuthUser";
 
+function drawPickup(ctx, pickup) {
+  ctx.save();
+  ctx.translate(pickup.x, pickup.y);
+  ctx.lineWidth = 2;
+  ctx.shadowBlur = 12;
+  ctx.shadowColor = pickup.type === "coin" ? "#facc15" : "#f97316";
+
+  if (pickup.type === "coin") {
+    ctx.beginPath();
+    ctx.arc(0, 0, pickup.radius, 0, Math.PI * 2);
+    ctx.fillStyle = "#facc15";
+    ctx.strokeStyle = "#fef3c7";
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, pickup.radius * 0.58, 0, Math.PI * 2);
+    ctx.strokeStyle = "#a16207";
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(-9, -11);
+    ctx.lineTo(-4, -11);
+    ctx.lineTo(-2, -16);
+    ctx.lineTo(5, -16);
+    ctx.lineTo(5, -11);
+    ctx.lineTo(10, -8);
+    ctx.lineTo(10, 11);
+    ctx.quadraticCurveTo(10, 14, 7, 14);
+    ctx.lineTo(-7, 14);
+    ctx.quadraticCurveTo(-10, 14, -10, 11);
+    ctx.lineTo(-10, -8);
+    ctx.closePath();
+    ctx.fillStyle = "#ef4444";
+    ctx.strokeStyle = "#fecaca";
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(1, -7);
+    ctx.lineTo(-4, 1);
+    ctx.lineTo(0, 1);
+    ctx.lineTo(-2, 8);
+    ctx.lineTo(5, -2);
+    ctx.lineTo(1, -2);
+    ctx.closePath();
+    ctx.fillStyle = "#fff7ed";
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
 function drawScene(ctx, engine, width, height) {
   const { camera, truck } = engine.getState();
   engine.drawTerrain(ctx, width, height);
 
   ctx.save();
   ctx.translate(-camera.x, -camera.y);
+  for (const pickup of engine.getPickups()) {
+    drawPickup(ctx, pickup);
+  }
   drawTruck(ctx, truck);
   ctx.restore();
 }
@@ -38,6 +94,7 @@ export default function TruckCanvas({
   const onLeaderboardRef = useRef(onLeaderboard);
   const [overlay, setOverlay] = useState({ reason: null, distanceMeters: 0, coins: 0 });
   const [leaderboard, setLeaderboard] = useState([]);
+  const [scoreError, setScoreError] = useState(null);
   const user = useAuthUser();
   const userRef = useRef(user);
 
@@ -116,12 +173,19 @@ export default function TruckCanvas({
       },
       onGameOver: (state) => {
         if (onGameOverRef.current) onGameOverRef.current(state);
-        postScore({
-          distance: state.distanceMeters,
-          coins: state.coins,
-        }).then(() => {
-          if (active && userRef.current) getLeaderboard(5).then(publishLeaderboard);
-        });
+        if (!userRef.current) return;
+        setScoreError(null);
+        postScore({ replay: state.replay })
+          .then(() => {
+            if (active && userRef.current) getLeaderboard(5).then(publishLeaderboard);
+          })
+          .catch((error) => {
+            if (active) {
+              setScoreError(
+                error instanceof Error ? error.message : "Score verification failed."
+              );
+            }
+          });
       },
     });
     engineRef.current = engine;
@@ -132,8 +196,16 @@ export default function TruckCanvas({
     const handleKeyUp = (event) => {
       if (engine.handleKeyUp(event.code)) event.preventDefault();
     };
-    const handleBlur = () => engine.clearKeyboard();
+    const handleBlur = () => {
+      engine.clearKeyboard();
+      engine.setPointerFlag("gas", false);
+      engine.setPointerFlag("brake", false);
+    };
     const handleStart = () => engine.start();
+    const handlePointerInput = (event) => {
+      const { flag, pressed } = event.detail || {};
+      engine.setPointerFlag(flag, pressed);
+    };
     const handleVehicleChange = (event) => {
       if (event.detail) engine.setVehicle(event.detail);
     };
@@ -159,6 +231,7 @@ export default function TruckCanvas({
     window.addEventListener("keyup", handleKeyUp);
     window.addEventListener("blur", handleBlur);
     window.addEventListener("truck-game:start", handleStart);
+    window.addEventListener("truck-game:pointer", handlePointerInput);
     window.addEventListener("truck-game:vehicle", handleVehicleChange);
     if (userRef.current) getLeaderboard(5).then(publishLeaderboard);
 
@@ -187,6 +260,7 @@ export default function TruckCanvas({
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
       window.removeEventListener("truck-game:start", handleStart);
+      window.removeEventListener("truck-game:pointer", handlePointerInput);
       window.removeEventListener("truck-game:vehicle", handleVehicleChange);
       engine.destroy();
       engineRef.current = null;
@@ -242,7 +316,7 @@ export default function TruckCanvas({
       />
 
       <div className="pointer-events-none absolute inset-x-0 bottom-2 z-10 px-2 text-center text-[10px] leading-4 text-white/75 sm:text-xs sm:leading-5">
-        D / ArrowRight: Gas · A / ArrowLeft: Brake &amp; Tilt · R: Restart · Space / P: Pause
+        D / ArrowRight: Gas · A / ArrowLeft: Brake &amp; Tilt · S / ArrowDown: Reverse · R: Restart · Space / P: Pause
       </div>
 
       <div className="pointer-events-none absolute left-3 top-3 z-30 w-36 rounded-xl border border-zinc-700/70 bg-zinc-950/80 p-2.5 backdrop-blur">
@@ -356,6 +430,12 @@ export default function TruckCanvas({
                   <span>{leaderboard[2] ? `${leaderboard[2].distance} m` : ""}</span>
                 </div>
               </div>
+            ) : null}
+
+            {user && scoreError ? (
+              <p role="alert" className="mt-3 text-sm text-rose-300">
+                {scoreError}
+              </p>
             ) : null}
 
             <button

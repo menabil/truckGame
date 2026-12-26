@@ -403,6 +403,24 @@ export function createTerrain(engine, options = {}) {
     boundaryWall = null;
   }
 
+  function addSegment(index) {
+    if (segments.has(index)) return;
+    const body = buildGroundBody(index, seed, spawnX);
+    segments.set(index, body);
+    bodies.push(body);
+    Composite.add(world, body);
+  }
+
+  function pruneSegments(firstIndex, lastIndex) {
+    for (const [index, body] of segments.entries()) {
+      if (index >= firstIndex && index <= lastIndex) continue;
+      Composite.remove(world, body);
+      segments.delete(index);
+      const bodyIndex = bodies.indexOf(body);
+      if (bodyIndex !== -1) bodies.splice(bodyIndex, 1);
+    }
+  }
+
   function rebuildDrawPoints(focusX) {
     if (lastLoadedIndex === null) {
       drawPoints = [];
@@ -428,25 +446,35 @@ export function createTerrain(engine, options = {}) {
 
   function update(focusX = spawnX) {
     ensureBoundaryWall();
-    const lastIndex = Math.max(
+    const firstIndex = Math.max(
       firstRequiredIndex,
+      Math.floor((focusX - TERRAIN.VIEW_BEHIND) / step)
+    );
+    const lastIndex = Math.max(
+      firstIndex,
       Math.ceil((focusX + 4000) / step)
     );
 
-    const startIndex = lastLoadedIndex === null
-      ? firstRequiredIndex
-      : lastLoadedIndex + 1;
-    for (let index = startIndex; index <= lastIndex; index += 1) {
-      if (!segments.has(index)) {
-        const body = buildGroundBody(index, seed, spawnX);
-        segments.set(index, body);
-        bodies.push(body);
-        Composite.add(world, body);
+    if (lastLoadedIndex === null) {
+      for (let index = firstIndex; index <= lastIndex; index += 1) {
+        addSegment(index);
+      }
+    } else {
+      if (firstIndex < firstLoadedIndex) {
+        const firstMissingIndex = Math.min(firstLoadedIndex, lastIndex + 1);
+        for (let index = firstIndex; index < firstMissingIndex; index += 1) {
+          addSegment(index);
+        }
+      }
+      const firstNewIndex = Math.max(firstIndex, lastLoadedIndex + 1);
+      for (let index = firstNewIndex; index <= lastIndex; index += 1) {
+        addSegment(index);
       }
     }
 
-    firstLoadedIndex = firstRequiredIndex;
-    lastLoadedIndex = Math.max(lastLoadedIndex ?? firstRequiredIndex - 1, lastIndex);
+    pruneSegments(firstIndex, lastIndex);
+    firstLoadedIndex = firstIndex;
+    lastLoadedIndex = lastIndex;
     rebuildDrawPoints(focusX);
   }
 

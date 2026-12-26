@@ -16,7 +16,8 @@ A plain-JavaScript (no TypeScript) monorepo-style hill climb truck game.
 - `server/` — Node.js + Express API.
   - `server.js` — CORS, JSON body parser, `/health`, `/api` routes
   - `routes/scoreRoutes.js` — `GET /api/leaderboard`, `POST /api/scores`
-  - `store/memoryStore.js` — in-memory score storage with seed entries
+  - `store/scoreStore.js` — MongoDB score persistence
+  - `lib/scoreReplay.js` — deterministic server-side verification of completed game runs
 
 ## Run
 
@@ -26,3 +27,15 @@ npm run dev:server   # http://localhost:4000
 ```
 
 Static client export: `npm run build:client` (output in `client/out`).
+
+For production, configure `AUTH_SECRET` with a unique random value. Generate one with:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+The server refuses to start in production without `AUTH_SECRET`. Development uses a local-only fallback; do not use or commit that fallback in production.
+
+Production must also set `CLIENT_ORIGINS` to a comma-separated list of exact frontend origins, for example `https://game.example.com`. The server refuses to start without it; development defaults to `http://localhost:3000`.
+
+Score submissions are verified by replaying the fixed-step inputs with the shared game engine. The server deployment must include `client/src/game` and have the client dependencies installed; runs exceeding the replay limit are not eligible for the leaderboard.

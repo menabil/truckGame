@@ -21,6 +21,7 @@ export default function GameControls({
   const { status = "ready" } = telemetry;
   const isPaused = status === "paused";
   const isReady = status === "ready";
+  const isGameOver = status === "gameOver";
 
   const emitStart = () => {
     if (onStart) onStart();
@@ -39,7 +40,7 @@ export default function GameControls({
         </div>
         <span className="hidden items-center gap-1.5 text-[11px] text-zinc-500 sm:inline-flex">
           <Keyboard className="h-3.5 w-3.5" />
-          Right / D to gas, Left / A to brake, R to restart
+          Right / D to gas, Left / A to brake, Down / S to reverse, R to restart
         </span>
       </div>
 
@@ -71,10 +72,11 @@ export default function GameControls({
         <button
           type="button"
           onClick={isReady ? emitStart : onTogglePause}
-          className="flex items-center justify-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800/60 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-700 sm:min-w-[92px]"
+          disabled={isGameOver}
+          className="flex items-center justify-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800/60 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50 sm:min-w-[92px]"
         >
           {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-          {isReady ? "Start" : isPaused ? "Resume" : "Pause"}
+          {isReady ? "Start" : isPaused ? "Resume" : isGameOver ? "Game Over" : "Pause"}
         </button>
 
         <button
@@ -88,7 +90,7 @@ export default function GameControls({
       </div>
 
       <p className="mt-2 text-[11px] text-zinc-500 sm:hidden">
-        Right / D to gas, Left / A to brake, R to restart
+        Right / D to gas, Left / A to brake, Down / S to reverse, R to restart
       </p>
     </section>
   );

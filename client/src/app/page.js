@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import Link from "next/link";
 import { LogIn } from "lucide-react";
 import TruckCanvas from "@/components/TruckCanvas";
+import GameControls from "@/components/GameControls";
 import HudControls from "@/components/HudControls";
 
 const PLACEHOLDER_TELEMETRY = {
@@ -23,6 +24,7 @@ export default function HomePage() {
   const [resetToken, setResetToken] = useState(0);
 
   const handleStateChange = useCallback((snapshot) => {
+    setPaused(snapshot.status === "paused");
     setTelemetry((previous) => {
       if (
         previous.speedKmh === snapshot.speedKmh &&
@@ -65,6 +67,25 @@ export default function HomePage() {
     setPaused(false);
   }, []);
 
+  const handleTogglePause = useCallback(() => {
+    if (telemetry.status === "running") setPaused(true);
+    else if (telemetry.status === "paused") setPaused(false);
+  }, [telemetry.status]);
+
+  const handlePointerInput = useCallback((flag, pressed) => {
+    window.dispatchEvent(
+      new CustomEvent("truck-game:pointer", { detail: { flag, pressed } })
+    );
+  }, []);
+  const handleThrottleChange = useCallback(
+    (pressed) => handlePointerInput("gas", pressed),
+    [handlePointerInput]
+  );
+  const handleBrakeChange = useCallback(
+    (pressed) => handlePointerInput("brake", pressed),
+    [handlePointerInput]
+  );
+
   return (
     <>
       <style>{`
@@ -92,6 +113,14 @@ export default function HomePage() {
           </section>
 
           <aside className="flex w-full min-w-0 flex-col gap-3 lg:h-full lg:min-h-0 lg:w-[320px] xl:w-[360px]">
+            <GameControls
+              telemetry={telemetry}
+              onThrottleChange={handleThrottleChange}
+              onBrakeChange={handleBrakeChange}
+              onReset={handleReset}
+              onTogglePause={handleTogglePause}
+              onStart={handleStart}
+            />
             <div className="min-h-0 min-w-0 lg:flex-1 lg:overflow-y-auto">
               <HudControls telemetry={telemetry} />
             </div>

@@ -1,22 +1,26 @@
 const crypto = require("crypto");
+const { promisify } = require("util");
 
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const SECRET =
-  process.env.AUTH_SECRET ||
-  crypto.createHash("sha256").update(process.env.MONGODB_URL || "truck-game-dev-secret").digest("hex");
+const scrypt = promisify(crypto.scrypt);
+const configuredSecret = (process.env.AUTH_SECRET || "").trim();
+if (process.env.NODE_ENV === "production" && !configuredSecret) {
+  throw new Error("AUTH_SECRET must be configured in production");
+}
+const SECRET = configuredSecret || "truck-game-dev-secret";
 
-function hashPassword(password) {
+async function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(String(password), salt, 64).toString("hex");
+  const derived = (await scrypt(String(password), salt, 64)).toString("hex");
   return `${salt}:${derived}`;
 }
 
-function verifyPassword(password, storedHash) {
+async function verifyPassword(password, storedHash) {
   const parts = String(storedHash || "").split(":");
   if (parts.length !== 2) return false;
 
   const [salt, expectedHex] = parts;
-  const derived = crypto.scryptSync(String(password), salt, 64);
+  const derived = await scrypt(String(password), salt, 64);
   const expected = Buffer.from(expectedHex, "hex");
   if (derived.length !== expected.length) return false;
   return crypto.timingSafeEqual(derived, expected);

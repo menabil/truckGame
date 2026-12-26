@@ -35,7 +35,7 @@ export const VEHICLES = [
     wheelDensity: 0.0045,
     chassisFriction: 0.28,
     wheelFriction: 0.84,
-    torque: 0.24,
+    torque: 0.55,
     maxSpeed: 36,
     maxWheelAngularVelocity: 0.28,
     maxChassisAngularVelocity: 0.18,
@@ -65,7 +65,7 @@ export const VEHICLES = [
     wheelDensity: 0.0042,
     chassisFriction: 0.3,
     wheelFriction: 0.86,
-    torque: 0.18,
+    torque: 0.45,
     maxSpeed: 30,
     maxWheelAngularVelocity: 0.24,
     maxChassisAngularVelocity: 0.12,
@@ -95,7 +95,7 @@ export const VEHICLES = [
     wheelDensity: 0.0028,
     chassisFriction: 0.23,
     wheelFriction: 0.74,
-    torque: 0.3,
+    torque: 0.5,
     maxSpeed: 48,
     maxWheelAngularVelocity: 0.38,
     maxChassisAngularVelocity: 0.22,
@@ -168,6 +168,17 @@ export const GAMEPLAY = {
   MAX_HEALTH: 100,
 };
 
+export const REPLAY = {
+  VERSION: 1,
+  MAX_STEPS: 20000,
+  INPUT: {
+    GAS: 1,
+    BRAKE: 2,
+    REVERSE: 4,
+    PAUSE_RESET: 8,
+  },
+};
+
 export const COLORS = {
   SKY_TOP: "#090b14",
   SKY_BOTTOM: "#131a2b",
@@ -189,6 +200,7 @@ export const COLORS = {
 
 export const INPUT_KEYS = {
   THROTTLE: ["ArrowRight", "KeyD", "ArrowUp", "KeyW"],
-  BRAKE: ["ArrowLeft", "KeyA", "ArrowDown", "KeyS"],
+  BRAKE: ["ArrowLeft", "KeyA"],
+  REVERSE: ["ArrowDown", "KeyS"],
   RESET: ["KeyR"],
 };
